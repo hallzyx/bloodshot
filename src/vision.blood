@@ -1,0 +1,140 @@
+namespace bloodshot
+// OrtApi v18 slots from onnxruntime_c_api.h. Fixed output tensors make ORT
+// reject models with a different shape before we read any coordinates.
+@derive(Copy)
+priv struct Net { api:u64, session:u64, args:u64, input:u64, values:u64, scores:u64 }
+@derive(Copy)
+priv struct Vision { env:u64, palm:Net, hand:Net }
+priv fn ok(api:u64,status:u64) -> bool needs { Call,std.Unsafe } {
+    if status==0 { return true }
+    let _=Call.n1(word(api,93),status)
+    false
+}
+priv fn tensor(api:u64,mem:u64,p:u64,n:u64,dims:u64,rank:u64,output:u64) -> bool needs { Call,std.Unsafe } {
+    ok(api,Call.n7(word(api,49),mem,p,n*4,dims,rank,1,output))
+}
+priv fn net(api:u64,env:u64,options:u64,mem:u64,path:u64,size:u64) -> Option<Net> needs { Call,Memory,std.Unsafe } {
+    let a=alloc(176)
+    let palm=size==192
+    let count=if palm {2016*18} else {63}
+    let scores=if palm {2016} else {1}
+    let n=size*size*3
+    let input=alloc(4*(n+count+scores))
+    let data=input+4*n
+    let score=data+4*count
+    put_q(a+8,c"input_1".as_ptr())
+    put_q(a+24,c"Identity".as_ptr())
+    put_q(a+32,c"Identity_1".as_ptr())
+    let dims=a+64
+    put_q(dims,1)
+    put_q(dims+8,size)
+    put_q(dims+16,size)
+    put_q(dims+24,3)
+    if !ok(api,Call.n4(word(api,7),env,path,options,a)) ||
+        !tensor(api,mem,input,n,dims,4,a+16) { return .None }
+    put_q(dims+8,if palm {2016} else {63})
+    put_q(dims+16,18)
+    let rank:u64=if palm {3} else {2}
+    if !tensor(api,mem,data,count,dims,rank,a+40) { return .None }
+    put_q(dims+8,if palm {2016} else {1})
+    put_q(dims+16,1)
+    if !tensor(api,mem,score,scores,dims,rank,a+48) { return .None }
+    .Some(Net{api:api,session:read_q(a),args:a,input:input,values:data,scores:score})
+}
+priv fn vision(base:u64,palm_path:u64,hand_path:u64) -> Option<Vision> needs { Call,Memory,std.Unsafe } {
+    if base==0 { return .None }
+    let api=Call.n1(read_q(base),18)
+    if api==0 { return .None }
+    let a=alloc(32)
+    defer { free(a) }
+    if !ok(api,Call.n3(word(api,3),3,c"Bloodshot".as_ptr(),a)) { return .None }
+    let env=read_q(a)
+    if !ok(api,Call.n1(word(api,6),env)) ||
+       !ok(api,Call.n1(word(api,10),a+8)) || !ok(api,Call.n3(word(api,69),1,0,a+16)) { return .None }
+    let opts=read_q(a+8)
+    let mem=read_q(a+16)
+    defer {
+        let _=Call.n1(word(api,94),mem)
+        let _=Call.n1(word(api,100),opts)
+    }
+    if !ok(api,Call.n2(word(api,24),opts,2)) { return .None }
+    let .Some(palm)=net(api,env,opts,mem,palm_path,192) else { return .None }
+    let .Some(hand)=net(api,env,opts,mem,hand_path,224) else { return .None }
+    .Some(Vision{env:env,palm:palm,hand:hand})
+}
+priv fn close_vision(v:Vision) needs { Call,Memory,std.Unsafe } {
+    for m in [v.palm,v.hand] {
+        for i in [2u64,5u64,6u64] { let _=Call.n1(word(m.api,96),word(m.args,i)) }
+        let _=Call.n1(word(m.api,95),m.session)
+        free(m.input)
+        free(m.args)
+    }
+    let _=Call.n1(word(v.hand.api,92),v.env)
+}
+priv fn run_net(m:Net) -> bool needs { Call,std.Unsafe } {
+    let a=m.args
+    ok(m.api,Call.n8(word(m.api,9),m.session,0,a+8,a+16,1,a+24,2,a+40))
+}
+@derive(Copy)
+priv struct Crop { center:Point, scale:f32, cos:f32, sin:f32 }
+priv fn project(c:Crop,x:f32,y:f32) -> Point {
+    pt(c.center.x+c.scale*(x*c.cos-y*c.sin),c.center.y+c.scale*(x*c.sin+y*c.cos))
+}
+priv fn sample(frame:u64,dst:u64,c:Crop,size:u64) needs { std.Unsafe } {
+    let half=size.to_f32()*0.5-0.5
+    for y in 0..size {
+        for x in 0..size {
+            let p=project(c,x.to_f32()-half,y.to_f32()-half)
+            let d=dst+12*(y*size+x)
+            if p.x>=0.0 && p.y>=0.0 && p.x<640.0 && p.y<480.0 {
+                let q=frame+4*(p.y.to_u64()*640+p.x.to_u64())
+                put_f(d,read_b(q+2).to_f32()/255.0)
+                put_f(d+4,read_b(q+1).to_f32()/255.0)
+                put_f(d+8,read_b(q).to_f32()/255.0)
+            } else {
+                put_d(d,0)
+                put_d(d+4,0)
+                put_f(d+8,0.0)
+            }
+        }
+    }
+}
+priv fn detect(v:Vision,frame:u64) -> Hand needs { Call,std.Unsafe } {
+    let base=Crop{center:pt(320.0,240.0),scale:640.0/192.0,cos:1.0,sin:0.0}
+    let palm=v.palm
+    sample(frame,palm.input,base,192)
+    if !run_net(palm) { return empty() }
+    let best:f32=0.38
+    let id:u64=2016
+    for i in 0..2016u64 {
+        let s=read_f(palm.scores+4*i)
+        if s>best { id=i
+            best=s }
+    }
+    if id==2016 { return empty() }
+    // BlazePalm anchors: 24x24 with two candidates, then 12x12 with six.
+    let grid:u64=if id<1152 {24} else {12}
+    let cell=if id<1152 {id/2} else {(id-1152)/6}
+    let step=640.0/grid.to_f32()
+    let box=palm.values+72*id
+    let side=read_f(box+8)*base.scale
+    let dx=read_f(box+32)-read_f(box+16)
+    let dy=read_f(box+36)-read_f(box+20)
+    let length=(dx*dx+dy*dy).sqrt()
+    if length<0.001 || side<12.0 { return empty() }
+    let sn=dx/length
+    let cs= -dy/length
+    let x=((cell%grid).to_f32()+0.5)*step+read_f(box)*base.scale+sn*0.4*side
+    let y=((cell/grid).to_f32()+0.5)*step-80.0+read_f(box+4)*base.scale-cs*0.4*side
+    let crop=Crop{center:pt(x,y),scale:side*2.8/224.0,cos:cs,sin:sn}
+    let m=v.hand
+    sample(frame,m.input,crop,224)
+    if !run_net(m) { return empty() }
+    let h=empty()
+    h.score=read_f(m.scores)
+    for i in 0..21u64 {
+        let p=m.values+12*i
+        h.p[i]=project(crop,read_f(p)-112.0,read_f(p+4)-112.0)
+    }
+    h
+}

@@ -1,0 +1,143 @@
+namespace bloodshot
+priv const WIDTH:u64 = 640
+priv const HEIGHT:u64 = 480
+priv const BYTES:u64 = 1228800
+@derive(Copy)
+priv struct Point { x:f32=0.0, y:f32=0.0 }
+priv fn pt(x:f32,y:f32) -> Point { Point{x:x,y:y} }
+priv fn dist(a:Point,b:Point) -> f32 {
+    let x=a.x-b.x
+    let y=a.y-b.y
+    x*x+y*y
+}
+@derive(Copy)
+priv struct Hand { p:[Point;21], score:f32 }
+priv fn empty() -> Hand { Hand{p:[Point{};21],score:0.0} }
+priv fn straight(h:Hand,i:u64) -> bool {
+    dist(h.p[i],h.p[0]) > 1.24*dist(h.p[i-2],h.p[0]) &&
+    dist(h.p[i],h.p[i-3]) > 1.65*dist(h.p[i-2],h.p[i-3])
+}
+@derive(Copy, std.Eq)
+priv enum Pose { Free, Hover, Ink, Toggle, Clear }
+priv fn pose(h:Hand,writing:bool) -> Pose {
+    let span=dist(h.p[5],h.p[17])
+    if h.score < 0.76 || span < 196.0 || !straight(h,8) { return .Free }
+    let middle=straight(h,12)
+    let ring=straight(h,16)
+    let little=straight(h,20)
+    if middle && ring && little { return .Clear }
+    if middle && !ring && !little && dist(h.p[8],h.p[12])>0.15*span { return .Toggle }
+    if middle || ring || little { return .Free }
+    // Hysteresis in palm-width units, independent of the hand's side.
+    let limit:f32=if writing { 0.42 } else { 0.62 }
+    if dist(h.p[4],h.p[5])>limit*span && dist(h.p[4],h.p[17])>1.55*span &&
+        dist(h.p[4],h.p[2])>0.21*span { .Ink } else { .Hover }
+}
+@derive(Copy)
+priv struct Line { a:Point,b:Point,stroke:u64,time:u64,color:u32,radius:i32 }
+priv struct Board {
+    lines:Vec<Line>, active:bool=false, drawing:bool=false, seen:bool=false,
+    cursor:Point, last:u64=0, since:u64=0, stroke:u64=0, held:bool=false,
+    prior:Pose, color:u32=0x43f6ce, radius:i32=3, ttl:u64=0, laser:bool=false
+}
+priv fn new_board() -> Board { Board{lines:[], cursor:Point{},prior:.Free} }
+priv fn undo(mut s:Board) {
+    if s.lines.len()==0 { return }
+    let id=s.lines[s.lines.len()-1].stroke
+    while s.lines.len()>0 && s.lines[s.lines.len()-1].stroke==id {
+        let _ = s.lines.pop() ?? break
+    }
+    s.drawing=false
+}
+priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
+    let gap=now-s.last>155
+    if g!=s.prior || gap {
+        s.since=now
+        s.held=false
+        s.prior=g
+    }
+    s.last=now
+    if !s.held && g==.Toggle && now-s.since>=900 {
+        s.active=!s.active
+        s.held=true
+    }
+    if s.active && !s.held && g==.Clear && now-s.since>=1500 {
+        s.lines.clear()
+        s.held=true
+    }
+    if !s.active || (g!=.Hover && g!=.Ink) || pos.x<0.0 || pos.y<0.0 || pos.x>=640.0 || pos.y>=480.0 {
+        s.seen=false
+        s.drawing=false
+        return
+    }
+    let old=s.cursor
+    let delta=dist(old,pos)
+    let jump=gap || !s.seen || delta>10000.0
+    let k:f32=if jump {1.0} else if delta<16.0 {0.26} else {0.72}
+    s.cursor=pt(old.x+k*(pos.x-old.x),old.y+k*(pos.y-old.y))
+    s.seen=true
+    if g!=.Ink || s.laser {
+        s.drawing=false
+        return
+    }
+    let start=jump || !s.drawing
+    if start { s.stroke+=1 }
+    s.drawing=true
+    if !start && dist(s.cursor,old)<0.08 { return }
+    if s.lines.len()>=12000 { s.lines=s.lines.slice(1000,s.lines.len()) }
+    s.lines.push(Line{a:if start {s.cursor} else {old}, b:s.cursor,stroke:s.stroke,time:now,color:s.color,radius:s.radius})
+}
+priv fn dot(p:u64,x:i32,y:i32,r:i32,c:u32) needs { std.Unsafe } {
+    let j=y-r
+    while j<=y+r {
+        let i=x-r
+        while i<=x+r {
+            if j>=0 && j<480 && i>=0 && i<640 && (j-y)*(j-y)+(i-x)*(i-x)<=r*r {
+                put_d(p+4*(j*640+i).to_u64(),c)
+            }
+            i+=1
+        }
+        j+=1
+    }
+}
+priv fn paint(s:Board,p:u64,now:u64) needs { std.Unsafe } {
+    for l in s.lines {
+        if s.ttl>0 && now-l.time>s.ttl { continue }
+        let dx=l.b.x-l.a.x
+        let dy=l.b.y-l.a.y
+        let n=std.num.max(dx.abs(),dy.abs()).to_u64()+1
+        for i in 0..=n {
+            let k=i.to_f32()/n.to_f32()
+            dot(p,(l.a.x+k*dx).to_i32(),(l.a.y+k*dy).to_i32(),l.radius,l.color)
+        }
+    }
+    if s.seen && s.active {
+        let x=s.cursor.x.to_i32()
+        let y=s.cursor.y.to_i32()
+        dot(p,x,y,if s.laser {9} else {5},s.color)
+        dot(p,x,y,3,0xffffff)
+    }
+}
+test "hands are free until armed and holding V toggles only once" {
+    let s=new_board()
+    tick(mut s,.Ink,pt(15.0,20.0),10)
+    assert s.lines.len()==0
+    for i in 1..22 { tick(mut s,.Toggle,Point{},100*i) }
+    assert s.active
+    for i in 22..45 { tick(mut s,.Free,Point{},100*i) }
+    assert s.active
+}
+test "thumb release, loss and jumps split strokes, undo keeps prior strokes" {
+    let s=new_board()
+    s.active=true
+    for g in [Pose.Ink,Pose.Hover,Pose.Ink,Pose.Free,Pose.Ink] {
+        tick(mut s,g,pt(22.0,42.0),s.last+30)
+    }
+    tick(mut s,.Ink,pt(322.0,42.0),240)
+    assert s.stroke==4
+    assert s.lines[3].a.x==s.lines[3].b.x
+    undo(mut s)
+    assert s.lines.len()==3
+    for i in 3..20 { tick(mut s,.Clear,Point{},100*i) }
+    assert s.lines.len()==0
+}

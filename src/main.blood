@@ -1,0 +1,7 @@
+namespace bloodshot
+test "native memory round trip" { provide { Memory, std.Unsafe } {
+    let p=alloc(32)
+    put_q(p,301)
+    assert read_d(p)==301
+    free(p)
+} }

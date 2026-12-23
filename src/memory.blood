@@ -1,0 +1,46 @@
+namespace bloodshot
+priv extern service Memory {
+    fn zero(n:u64, size:u64) -> u64 = "calloc";
+    fn drop(p:u64) = "free";
+    fn copy(d:u64,s:u64,n:u64) -> u64 = "memcpy";
+    fn set(d:u64,x:i32,n:u64) -> u64 = "memset";
+}
+priv fn alloc(n:u64) -> u64 needs { Memory } {
+        let p=Memory.zero(1,n)
+        assert p != 0
+        p
+}
+priv fn free(p:u64) needs { Memory } { Memory.drop(p) }
+priv fn copy(d:u64,s:u64,n:u64) needs { Memory } { let _ = Memory.copy(d,s,n) }
+priv fn zero(p:u64,n:u64) needs { Memory } { let _ = Memory.set(p,0,n) }
+priv fn read_q(p:u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+priv fn put_q(p:u64,x:u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(x) }
+priv fn read_d(p:u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(p).read() }
+priv fn put_d(p:u64,x:u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(p).write(x) }
+priv fn read_w(p:u64) -> u16 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u16>(p).read() }
+priv fn put_w(p:u64,x:u16) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u16>(p).write(x) }
+priv fn read_b(p:u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
+priv fn put_b(p:u64,x:u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(x) }
+priv fn read_f(p:u64) -> f32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(p).read() }
+priv fn put_f(p:u64,x:f32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(p).write(x) }
+priv fn word(p:u64,i:u64) -> u64 needs { std.Unsafe } { read_q(p+8*i) }
+priv fn vt(p:u64,i:u64) -> u64 needs { std.Unsafe } { word(read_q(p),i) }
+priv fn wide(p:u64,s:str) needs { std.Unsafe } {
+    for i in 0..s.len() { put_w(p+i*2,s.byte(i).to_u16()) }
+    put_w(p+s.len()*2,0)
+}
+priv extern service Call {
+    @indirect fn n0(fp:u64) -> u64;
+    @indirect fn n1(fp:u64, a1:u64) -> u64;
+    @indirect fn n2(fp:u64, a1:u64, a2:u64) -> u64;
+    @indirect fn n3(fp:u64, a1:u64, a2:u64, a3:u64) -> u64;
+    @indirect fn n4(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64) -> u64;
+    @indirect fn n5(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64) -> u64;
+    @indirect fn n6(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64) -> u64;
+    @indirect fn n7(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64) -> u64;
+    @indirect fn n8(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64, a8:u64) -> u64;
+    @indirect fn n9(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64, a8:u64, a9:u64) -> u64;
+    @indirect fn n10(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64, a8:u64, a9:u64, a10:u64) -> u64;
+    @indirect fn n11(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64, a8:u64, a9:u64, a10:u64, a11:u64) -> u64;
+    @indirect fn n12(fp:u64, a1:u64, a2:u64, a3:u64, a4:u64, a5:u64, a6:u64, a7:u64, a8:u64, a9:u64, a10:u64, a11:u64, a12:u64) -> u64;
+}
