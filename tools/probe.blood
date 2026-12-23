@@ -1,18 +1,24 @@
 namespace bloodshot
 priv extern service Probe {
+    fn clock(index:i32,out:u64) -> i32 = "clock_gettime";
+    fn log(s:std.ffi.CStr) -> i32 = "puts";
     fn open(path:std.ffi.CStr,flags:i32) -> u64 = "dlopen";
     fn sym(handle:u64,name:std.ffi.CStr) -> u64 = "dlsym";
     fn file(path:std.ffi.CStr,mode:std.ffi.CStr) -> u64 = "fopen";
     fn read(dst:u64,size:u64,count:u64,file:u64) -> u64 = "fread";
     fn close(file:u64) -> i32 = "fclose";
 }
-@export("air_probe") pub fn probe() {
+priv fn ns(tmp:u64) -> u64 needs { Probe,std.Unsafe } {
+    assert Probe.clock(1,tmp)==0
+    read_q(tmp)*1000000000+read_q(tmp+8)
+}
+pub fn main() {
     provide { std.Unsafe } { provide { Probe,Call,Memory } {
         let lib=Probe.open(c"libonnxruntime.so",2)
         assert lib!=0
         let base=Call.n0(Probe.sym(lib,c"OrtGetApiBase"))
         let .Some(v)=vision(base,c"palm_detection_mediapipe.onnx".as_ptr(),c"handpose_estimation_mediapipe.onnx".as_ptr()) else {
-            dbg("Model error\n")
+            assert false
             return
         }
         let p=alloc(BYTES)
@@ -20,10 +26,26 @@ priv extern service Probe {
         assert file!=0 && Probe.read(p,1,BYTES,file)==BYTES
         let _=Probe.close(file)
         let h=detect(v,p)
-        dbg("confidence=${h.score}, tip=(${h.p[8].x},${h.p[8].y})\n")
+        let tmp=alloc(16)
+        let samples:Vec<u64>=[]
+        for i in 0..105 {
+            let start=ns(tmp)
+            let got=detect(v,p)
+            let elapsed=ns(tmp)-start
+            assert got.score>0.76
+            if i>=5 { samples.push(elapsed) }
+        }
+        samples.sort()
+        let line="100 runs | median ${samples[49]/1000} us | p95 ${samples[94]/1000} us | score ${h.score} | index ${h.p[8].x}, ${h.p[8].y}"
+        provide { std.mem.Arena } {
+            let _=Probe.log(std.ffi.CStr.from_str(line) ?? c"invalid output")
+        }
+        free(tmp)
+        zero(p,BYTES)
+        assert detect(v,p).score==0.0
         assert h.score>0.76
         free(p)
         close_vision(v)
     }
 } }
-pub fn main() { probe() }
+
