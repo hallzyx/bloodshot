@@ -26,7 +26,7 @@ test "L writes, folding the thumb hovers and low confidence releases" {
     h.p[20]=pt(153.0,142.0)
     assert pose(h,false)==.Clear
     h.score=0.2
-    assert pose(h,false)==.Free
+    assert pose(h,false)==.Lost
 }
 test "laser leaves no ink and pitch lines expire" {
     provide { Memory,std.Unsafe } {
@@ -84,4 +84,79 @@ test "source changes preserve user tools without copying ink" {
     reset_source(mut s)
     assert s.lines.len()==0 && !s.active && !s.drawing && !s.seen
     assert s.color==0xff548c && s.radius==9 && s.ttl==3500
+}
+
+test "a circle stays a single stroke through two missing samples at the bottom" {
+    let s=new_board()
+    s.active=true
+    for i in 0..97u64 {
+        let a=6.2831853*i.to_f32()/96.0
+        let p=pt(320.0+120.0*a.sin(),260.0-120.0*a.cos())
+        if i==48 || i==49 {
+            tick(mut s,.Lost,Point{},100+i*33)
+            assert s.seen && s.lines.len()==48
+        } else {
+            tick(mut s,.Ink,p,100+i*33)
+        }
+    }
+    assert s.stroke==1 && s.lines.len()==95
+    assert s.lines[48].a.y>378.0 && s.lines[48].b.y>378.0
+    undo(mut s)
+    assert s.lines.len()==0
+}
+test "recovery cannot join a far point, a long loss or a lifted thumb" {
+    let s=new_board()
+    s.active=true
+    tick(mut s,.Ink,pt(100.0,280.0),100)
+    tick(mut s,.Lost,Point{},130)
+    tick(mut s,.Ink,pt(189.0,280.0),160)
+    assert s.stroke==2
+    for i in 1..6 { tick(mut s,.Lost,Point{},160+30*i) }
+    assert !s.seen && !s.drawing
+    tick(mut s,.Ink,pt(188.0,282.0),340)
+    assert s.stroke==3
+    tick(mut s,.Lost,Point{},370)
+    tick(mut s,.Hover,pt(180.0,280.0),400)
+    assert s.seen && !s.drawing
+    tick(mut s,.Ink,pt(178.0,280.0),430)
+    assert s.stroke==4 && s.lines.len()==4
+}
+test "calibration covers the bottom with less travel without distorting circles" {
+    let s=new_board()
+    assert hit(550,34,false)==75 && hit(550,34,true)==0
+    s.active=true
+    calibrate(mut s.reach)
+    assert s.reach.sampling
+    let h=empty()
+    h.score=0.98
+    for i in 0..32u64 {
+        let a=6.2831853*i.to_f32()/32.0
+        let x=305.0+100.0*a.sin()
+        let y=172.0-100.0*a.cos()
+        for j in 0..21 { h.p[j]=pt(x+30.0,y+110.0) }
+        h.p[0]=pt(x+30.0,y+170.0)
+        h.p[5]=pt(x,y+90.0)
+        h.p[6]=pt(x,y+50.0)
+        h.p[8]=pt(x,y)
+        h.p[17]=pt(x+60.0,y+108.0)
+        h.p[2]=pt(x-6.0,y+128.0)
+        h.p[4]=pt(x-58.0,y+115.0)
+        camera_tick(mut s,h,i*33)
+    }
+    assert enough(s.reach) && !s.drawing && s.lines.len()==0
+    calibrate(mut s.reach)
+    let low=mapped(s.reach,pt(305.0,272.0))
+    let right=mapped(s.reach,pt(405.0,172.0))
+    assert low.y>465.0 && (low.y-240.0-(right.x-320.0)).abs()<0.1
+    assert !inside(mapped(s.reach,pt(-1.0,200.0)))
+    calibrate(mut s.reach)
+    assert !s.reach.enabled && !s.reach.sampling
+    assert mapped(s.reach,pt(305.0,272.0)).y==272.0
+}
+test "a missing frame interrupts the activation countdown" {
+    let s=new_board()
+    for i in 0..9 { tick(mut s,.Toggle,Point{},100*i) }
+    tick(mut s,.Lost,Point{},840)
+    tick(mut s,.Toggle,Point{},900)
+    assert !s.active
 }

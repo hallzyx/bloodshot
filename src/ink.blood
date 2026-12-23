@@ -17,10 +17,11 @@ priv fn straight(h:Hand,i:u64) -> bool {
     dist(h.p[i],h.p[i-3]) > 1.65*dist(h.p[i-2],h.p[i-3])
 }
 @derive(Copy, std.Eq)
-priv enum Pose { Free, Hover, Ink, Toggle, Clear }
+priv enum Pose { Lost, Free, Hover, Ink, Toggle, Clear }
 priv fn pose(h:Hand,writing:bool) -> Pose {
     let span=dist(h.p[5],h.p[17])
-    if h.score < 0.76 || span < 196.0 || !straight(h,8) { return .Free }
+    if !(h.score>=0.76 && span>=196.0) { return .Lost }
+    if !straight(h,8) { return .Free }
     let middle=straight(h,12)
     let ring=straight(h,16)
     let little=straight(h,20)
@@ -37,9 +38,9 @@ priv struct Line { a:Point,b:Point,stroke:u64,time:u64,color:u32,radius:i32 }
 priv struct Board {
     lines:Vec<Line>, active:bool=false, drawing:bool=false, seen:bool=false,
     cursor:Point, last:u64=0, since:u64=0, stroke:u64=0, held:bool=false,
-    prior:Pose, color:u32=0x43f6ce, radius:i32=3, ttl:u64=0, laser:bool=false
+    reach:Reach, prior:Pose, color:u32=0x43f6ce, radius:i32=3, ttl:u64=0, laser:bool=false
 }
-priv fn new_board() -> Board { Board{lines:[], cursor:Point{},prior:.Free} }
+priv fn new_board() -> Board { Board{reach:natural(),lines:[], cursor:Point{},prior:.Free} }
 priv fn undo(mut s:Board) {
     if s.lines.len()==0 { return }
     let id=s.lines[s.lines.len()-1].stroke
@@ -49,7 +50,20 @@ priv fn undo(mut s:Board) {
     s.drawing=false
 }
 priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
-    let gap=now-s.last>155
+    // Lost samples cannot extend the deadline or contribute to a held gesture.
+    // Wait for a second measured point before joining a short interruption.
+    let age=now-s.last
+    if g==.Lost {
+        s.prior=.Lost
+        s.held=false
+        if !s.active || age>120 {
+            s.seen=false
+            s.drawing=false
+        }
+        return
+    }
+    let recovering=s.prior==.Lost
+    let gap=age>155 || (recovering && age>120)
     if g!=s.prior || gap {
         s.since=now
         s.held=false
@@ -64,14 +78,14 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
         s.lines.clear()
         s.held=true
     }
-    if !s.active || (g!=.Hover && g!=.Ink) || pos.x<0.0 || pos.y<0.0 || pos.x>=640.0 || pos.y>=480.0 {
+    if !s.active || (g!=.Hover && g!=.Ink) || !inside(pos) {
         s.seen=false
         s.drawing=false
         return
     }
     let old=s.cursor
     let delta=dist(old,pos)
-    let jump=gap || !s.seen || delta>10000.0
+    let jump=gap || !s.seen || delta>10000.0 || (recovering && delta>4900.0)
     let k:f32=if jump {1.0} else if delta<16.0 {0.26} else {0.72}
     s.cursor=pt(old.x+k*(pos.x-old.x),old.y+k*(pos.y-old.y))
     s.seen=true
@@ -110,11 +124,11 @@ priv fn paint(s:Board,p:u64,now:u64) needs { std.Unsafe } {
             dot(p,(l.a.x+k*dx).to_i32(),(l.a.y+k*dy).to_i32(),l.radius,l.color)
         }
     }
-    if s.seen && s.active {
+    if s.seen && s.active && !s.reach.sampling {
         let x=s.cursor.x.to_i32()
         let y=s.cursor.y.to_i32()
         dot(p,x,y,if s.laser {9} else {5},s.color)
-        dot(p,x,y,3,0xffffff)
+        dot(p,x,y,3,if s.prior==.Lost {0x434343} else {0xffffff})
     }
 }
 test "hands are free until armed and holding V toggles only once" {
@@ -144,6 +158,7 @@ test "thumb release, loss and jumps split strokes, undo keeps prior strokes" {
 // Switching inputs clears camera content but preserves the chosen tool.
 priv fn reset_source(mut s:Board) {
     s.lines.clear()
+    s.reach=natural()
     s.drawing=false
     s.seen=false
     s.active=false

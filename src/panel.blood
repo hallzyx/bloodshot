@@ -57,6 +57,7 @@ priv fn hit(x:u64,y:u64,idle:bool) -> u64 {
         if x>=370 && x<525 { return 78 }
         if x>=533 { return 77 }
     }
+    if !idle && y>=14 && y<51 && x>=530 && x<720 { return 75 }
     if x<698 || x>=922 { return 0 }
     if y>=91 && y<131 { return 68 }
     if y>=180 && y<315 {
@@ -132,11 +133,45 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     let _=Gdi.select(dc,small)
     rect(dc,211,29,8,8,8,if live {GREEN} else if demo {ROSE} else {MUTED})
     label(dc,227,24,MUTED,if live {c"Cámara activa"} else if demo {c"Pizarra de prueba"} else {c"Cámara apagada"})
+    if live {
+        let r=s.reach
+        let status=if r.sampling {c"Calibrando"} else if s.prior==.Lost {
+            if s.seen {c"Recuperando índice"} else {c"Buscando mano"}
+        } else if s.prior==.Free {c"Extiende el índice"} else if s.prior==.Toggle {c"V detectada"}
+        else if s.prior==.Clear {c"Palma abierta"} else {c"Índice detectado"}
+        label(dc,365,24,if s.prior==.Lost {ROSE} else {GREEN},status)
+        rect(dc,530,15,190,36,14,if r.sampling {ACCENT} else {BLOCK})
+        center(dc,530,15,190,35,LIGHT,if r.sampling {
+            if enough(r) {c"Usar área   K"} else {c"Cancelar   K"}
+        } else if r.enabled {c"Alcance natural   K"} else {c"Calibrar alcance   K"})
+    }
     rect(dc,731,15,210,36,14,BLOCK)
     rect(dc,745,29,8,8,8,if installed {GREEN} else {MUTED})
     center(dc,754,15,178,35,LIGHT,if installed {c"Quitar cámara virtual"} else {c"Registrar cámara virtual"})
     if live || demo {
         let _=Win.dib(dc,20,72,640,480,0,0,640,480,frame,info,0,0xcc0020)
+        // Calibration overlay stays on the local GDI surface.
+        if live && s.reach.sampling {
+            let r=s.reach
+            if r.count>0 {
+                let x=20+r.low.x.to_i32()
+                let y=72+r.low.y.to_i32()
+                let w=r.high.x.to_i32()-r.low.x.to_i32()
+                let h=r.high.y.to_i32()-r.low.y.to_i32()
+                let col=if enough(r) {GREEN} else {ROSE}
+                rect(dc,x,y,w+1,2,0,col)
+                rect(dc,x,y+h,w+1,2,0,col)
+                rect(dc,x,y,2,h+1,0,col)
+                rect(dc,x+w,y,2,h+1,0,col)
+            }
+            if s.seen {
+                rect(dc,14+s.cursor.x.to_i32(),66+s.cursor.y.to_i32(),13,13,13,LIGHT)
+            }
+            rect(dc,42,86,596,56,14,BG)
+            center(dc,42,89,596,23,LIGHT,if enough(r) {c"Pulsa K para ampliar el movimiento a la pantalla o Esc para cancelar."}
+                else {c"Traza un círculo amplio y cómodo con el índice. Mantén la palma visible."})
+            center(dc,42,111,596,23,MUTED,c"El punto se separará del dedo para llegar más lejos. No se guardará tinta.")
+        }
     } else {
         idle_art(dc)
         let _=Gdi.select(dc,big)
@@ -159,7 +194,7 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     rect(dc,876,98,45,24,24,if s.active {ACCENT} else {0x524d4d})
     rect(dc,if s.active {898} else {879},101,18,18,18,LIGHT)
     let _=Gdi.select(dc,small)
-    label(dc,770,102,if s.active {GREEN} else {MUTED},if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
+    label(dc,770,102,if s.active {GREEN} else {MUTED},if s.reach.sampling {c"Calibrando"} else if s.prior==.Lost && s.seen {c"En espera"} else if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
     label(dc,699,151,MUTED,c"MODO")
     let mode:u64=if s.laser {2} else if s.ttl>0 {1} else {0}
     for i in 0..3u64 {

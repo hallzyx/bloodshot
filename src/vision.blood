@@ -126,7 +126,9 @@ priv fn detect(v:Vision,frame:u64) -> Hand needs { Call,std.Unsafe } {
     let x=((cell%grid).to_f32()+0.5)*step+read_f(box)*base.scale+sn*0.4*side
     let y=((cell/grid).to_f32()+0.5)*step-80.0+read_f(box+4)*base.scale-cs*0.4*side
     let crop=Crop{center:pt(x,y),scale:side*2.8/224.0,cos:cs,sin:sn}
-    let m=v.hand
+    landmarks(v.hand,frame,crop)
+}
+priv fn landmarks(m:Net,frame:u64,crop:Crop) -> Hand needs { Call,std.Unsafe } {
     sample(frame,m.input,crop,224)
     if !run_net(m) { return empty() }
     let h=empty()
@@ -136,4 +138,38 @@ priv fn detect(v:Vision,frame:u64) -> Hand needs { Call,std.Unsafe } {
         h.p[i]=project(crop,read_f(p)-112.0,read_f(p+4)-112.0)
     }
     h
+}
+
+// On a lock, run only the landmark model. Estimate the next square from
+// wrist and knuckles so folding the thumb does not shrink the search area.
+@derive(Copy)
+priv struct Tracker {
+    crop:Crop, locked:bool=false, updated:u64=0
+}
+priv fn new_tracker() -> Tracker {
+    Tracker{crop:Crop{center:Point{},scale:1.0,cos:1.0,sin:0.0}}
+}
+priv fn remember(mut t:Tracker,h:Hand,now:u64) -> bool {
+    let wrist=h.p[0]
+    let axis=pt(0.25*h.p[5].x+0.5*h.p[9].x+0.25*h.p[13].x,
+                0.25*h.p[5].y+0.5*h.p[9].y+0.25*h.p[13].y)
+    let length=dist(axis,wrist).sqrt()
+    let width=dist(h.p[5],h.p[17]).sqrt()
+    let side=std.num.max(length*3.45,width*3.55)
+    if !(h.score>=0.76 && length>=12.0 && width>=14.0 && side<960.0 &&
+        axis.x>=0.0 && axis.x<640.0 && axis.y>=0.0 && axis.y<480.0) { return false }
+    t.crop=Crop{center:axis,scale:side/224.0,cos:(wrist.y-axis.y)/length,sin:(axis.x-wrist.x)/length}
+    t.updated=now
+    t.locked=true
+    true
+}
+priv fn track(mut t:Tracker,v:Vision,frame:u64,now:u64) -> Hand needs { Call,std.Unsafe } {
+    if t.locked && now-t.updated<=180 {
+        let local=landmarks(v.hand,frame,t.crop)
+        if remember(mut t,local,now) { return local }
+    } else { t.locked=false }
+    // Reacquire across the entire frame immediately, including on fast motion.
+    let global_hand=detect(v,frame)
+    let _=remember(mut t,global_hand,now)
+    global_hand
 }

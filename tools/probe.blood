@@ -44,8 +44,54 @@ pub fn main() {
         zero(p,BYTES)
         assert detect(v,p).score==0.0
         assert h.score>0.76
+        for radius in [130.0f32,160.0,185.0] { motion(v,p,radius) }
         free(p)
         close_vision(v)
     }
 } }
 
+
+// Repeatable motion fixture: translate a real pointing hand along a circle
+// until its wrist crosses the camera edge. The tip remains in shot.
+priv fn motion(v:Vision,frame:u64,radius:f32) needs { Probe,Call,Memory,std.Unsafe } {
+    let pixels=alloc(236*248*4)
+    defer { free(pixels) }
+    let file=Probe.file(c"pointing.bgra",c"rb")
+    assert file!=0 && Probe.read(pixels,1,236*248*4,file)==236*248*4
+    let _=Probe.close(file)
+    let t=new_tracker()
+    let baseline:u64=0
+    let tracked:u64=0
+    let lower:u64=0
+    let original:u64=0
+    let failures:u64=0
+    for i in 0..96u64 {
+        let a=6.2831853*i.to_f32()/96.0
+        let x=(320.0+radius*a.sin()).to_u64()
+        let y=(231.0-radius*a.cos()).to_u64()
+        let _=Memory.set(frame,174,BYTES)
+        for j in 0..248u64 {
+            if y+j-42>=480 { break }
+            copy(frame+4*((y+j-42)*640+x-114),pixels+4*j*236,236*4)
+        }
+        let tip=pt(x.to_f32(),y.to_f32())
+        let old=detect(v,frame)
+        let h=track(mut t,v,frame,i*33)
+        if old.score>=0.76 && straight(old,8) && dist(old.p[8],tip)<400.0 {
+            baseline+=1
+            if y>=231 { original+=1 }
+        }
+        if h.score>=0.76 && straight(h,8) && dist(h.p[8],tip)<400.0 {
+            tracked+=1
+            if y>=231 { lower+=1 }
+        }
+        if pose(h,false)==.Ink { failures+=1 }
+    }
+    provide { std.mem.Arena } {
+        let line="Radius ${radius}, 96 frames | palm only ${baseline} (lower ${original}) | tracked ${tracked} (lower ${lower}) | false starts ${failures}"
+        let _=Probe.log(std.ffi.CStr.from_str(line) ?? c"invalid output")
+    }
+    zero(frame,BYTES)
+    assert track(mut t,v,frame,96*33).score<0.76
+    assert tracked>=baseline && lower>=original && failures==0
+}

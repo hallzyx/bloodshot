@@ -1,0 +1,49 @@
+namespace bloodshot
+// Optional, uniform gain. Sampling is local to the preview and never inks.
+@derive(Copy)
+priv struct Reach {
+    sampling:bool=false, enabled:bool=false, low:Point, high:Point, gain:f32=1.0, count:u64=0
+}
+priv fn natural() -> Reach { Reach{low:pt(640.0,480.0),high:Point{}} }
+priv fn inside(p:Point) -> bool { p.x>=0.0 && p.x<640.0 && p.y>=0.0 && p.y<480.0 }
+priv fn measure(mut r:Reach,p:Point) {
+    if !inside(p) { return }
+    r.low=pt(std.num.min(r.low.x,p.x),std.num.min(r.low.y,p.y))
+    r.high=pt(std.num.max(r.high.x,p.x),std.num.max(r.high.y,p.y))
+    r.count+=1
+}
+priv fn enough(r:Reach) -> bool {
+    r.count>=12 && r.high.x-r.low.x>=120.0 && r.high.y-r.low.y>=100.0
+}
+priv fn calibrate(mut r:Reach) {
+    if r.sampling && enough(r) {
+        r.gain=std.num.min(2.5,std.num.min(616.0/(r.high.x-r.low.x),456.0/(r.high.y-r.low.y)))
+        r.sampling=false
+        r.enabled=true
+    } else {
+        let start= !r.sampling && !r.enabled
+        r=natural()
+        r.sampling=start
+    }
+}
+priv fn mapped(r:Reach,p:Point) -> Point {
+    if !r.enabled || !inside(p) { return p }
+    let x=320.0+(p.x-0.5*(r.low.x+r.high.x))*r.gain
+    let y=240.0+(p.y-0.5*(r.low.y+r.high.y))*r.gain
+    pt(std.num.max(0.0,std.num.min(639.0,x)),std.num.max(0.0,std.num.min(479.0,y)))
+}
+
+priv fn camera_tick(mut s:Board,h:Hand,now:u64) {
+    let g=pose(h,s.drawing && now-s.last<=120)
+    let tip=h.p[8]
+    if s.reach.sampling {
+        tick(mut s,.Free,Point{},now)
+        if (g==.Ink || g==.Hover) && inside(tip) {
+            measure(mut s.reach,tip)
+            s.cursor=tip
+            s.seen=true
+        }
+        return
+    }
+    tick(mut s,g,mapped(s.reach,tip),now)
+}
