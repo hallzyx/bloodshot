@@ -76,6 +76,12 @@ Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de ded
 3. Prueba una instalación nueva, abre la aplicación, registra la cámara y reinstala sobre la misma carpeta. Verifica que solo aparezca una entrada en Aplicaciones, que se conserve la cámara y que el desinstalador quite los accesos y el registro. Verifica también la captura con una webcam y un cliente real antes de publicar.
 4. Tras subir los cambios a main, ejecuta `bash tools/draft.sh` con GitHub CLI autenticada. El script adjunta ambos archivos a un borrador de GitHub Releases. Solo las personas con acceso de escritura al repositorio pueden verlo. Publicar la versión es un paso manual independiente.
 
+### Compilar en GitHub Actions
+
+Si el borrador ya existe y está vacío, abre **Actions → Build assets for an existing draft → Run workflow** en main e indica la versión numérica sin la v inicial. El destino del borrador debe ser el SHA completo de un commit de main. El flujo comprueba ese destino, compila desde el commit indicado, ejecuta las pruebas y adjunta al borrador el instalador y su SHA-256. No publica la versión ni reemplaza adjuntos existentes. El registro del trabajo es público en un repositorio público.
+
+Cada compilación puede tener un hash diferente. Comprueba siempre la descarga con el archivo SHA-256 de la misma compilación.
+
 ## Evidencia y límites
 
 En Linux x86-64 con dos CPU virtuales, una ejecución de 100 detecciones dio una mediana de 8,9 ms y un percentil 95 de 45,0 ms. Esta medición excluye la captura, el dibujo, la entrega y la videollamada. No demuestra una ventaja sobre otros lenguajes. Para una comparación justa hay que repetir el mismo vídeo, modelos, número de hilos y resolución en el mismo equipo y registrar CPU, memoria, latencia y fotogramas perdidos.
