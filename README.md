@@ -15,6 +15,17 @@ Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x8
 3. Para usar tu mano, pulsa **Encender cámara** y permite el acceso a la webcam en Windows. Prueba con el dorso o la palma hacia la cámara, a buena distancia y con toda la mano en el encuadre.
 4. Mantén una **V** con índice y medio durante aproximadamente un segundo. Con el dibujo activo, extiende el índice y el pulgar formando una **L**, con los demás dedos recogidos. Dibuja el círculo, recoge el pulgar, mueve la mano y vuelve a formar la L para dibujar una flecha. Repite la V para pausar. La palma abierta durante 1,5 segundos borra el dibujo mientras esté activo.
 
+## Si desaparece el punto al bajar la mano
+
+El punto sigue la punta del **índice**. El pulgar levantado en L permite trazar. Si la mano deja de detectarse, el centro del punto se oscurece y se queda quieto hasta 120 ms. El dibujo solo se une si vuelve una L a menos de 71 píxeles del último punto. Si la pausa es mayor o el desplazamiento es grande, se inicia otro trazo. La barra superior indica si se busca la mano, se recupera el índice o se reconoce el gesto.
+
+Cuando la palma sale de la imagen puede perderse el seguimiento aunque el índice siga visible. Para llegar a la parte inferior con menos recorrido, prueba lo siguiente.
+
+1. Con la cámara encendida, pulsa **Calibrar alcance** o **K**. Puedes hacerlo con el dibujo en pausa.
+2. Extiende el índice y recorre un círculo cómodo en el aire, manteniendo la palma visible. El recuadro muestra el área medida. Si sigue rojo, amplía un poco el movimiento en ambos ejes. Durante este paso no se añade tinta y la guía solo aparece en tu ventana.
+3. Al completar la vuelta, con el recuadro verde, pulsa **Usar área** o **K**. Activa el dibujo con una V si estaba en pausa. Ahora el punto se separa del dedo para ampliar el recorrido hasta 2,5 veces con la misma escala horizontal y vertical.
+4. **Esc** cancela la medición. Una vez aplicada, **Alcance natural** o **K** vuelve a situar el punto en el dedo. El ajuste se reinicia al cambiar de fuente, apagar la cámara, invertir el espejo o salir.
+
 ## Probar en una reunión
 
 1. Cierra el navegador y los clientes de llamadas. En Bloodshot pulsa **Registrar cámara virtual** y confirma la operación. No se requieren permisos de administrador. Registra la DLL de 64 bits en las clases COM y la categoría de captura de vídeo de tu usuario. Si mueves la carpeta, repite el registro.
@@ -37,6 +48,7 @@ La ventana permite elegir modo, color y grosor. El botón **Guía de gestos** es
 | Entrada | Acción |
 | --- | --- |
 | H / R | Mostrar la guía de gestos / gestionar la cámara virtual |
+| K | Calibrar alcance, aplicar el área o volver al alcance natural |
 | C / N | Encender o apagar la webcam / pasar a la siguiente disponible |
 | P | Entrar o salir de la pizarra de prueba con ratón |
 | V sostenida / D | Activar o pausar los gestos |
@@ -65,7 +77,7 @@ bash tools/build.sh
 bash tools/benchmark.sh
 ```
 
-El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra.
+El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra y compara la búsqueda global de palma con el seguimiento en tres recorridos circulares. Para ello desplaza la foto de un índice extendido de MediaPipe y cuenta los fotogramas en los que el índice está extendido, la confianza es al menos 0,76 y la punta se localiza a menos de 20 píxeles de la referencia. La prueba no mide el gesto en L de una persona en directo.
 
 Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de dedos se expresan en función del tamaño de la palma. `src/vision.blood` transforma las coordenadas y ejecuta los modelos. `src/studio.blood` controla la captura y la salida. `camera/src` implementa DirectShow y `tools/smoke` actúa como cliente de prueba.
 
