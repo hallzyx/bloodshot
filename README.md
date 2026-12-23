@@ -4,26 +4,31 @@ Dibuja sobre tu propia cámara con una mano. Bloodshot combina vídeo y trazos l
 
 **Prototipo experimental para Windows 10 x64.** Se ha compilado para Windows y probado con Wine 10 en Linux. Quedan pendientes la captura con una webcam física en Windows 10 y la verificación en cada cliente de videollamadas. La salida inicial es RGB32 de 640 × 480 a 30 Hz nominales. La captura se recorta al centro con relación 4:3. Esta versión sigue una mano a la vez.
 
+![Interfaz de escritorio de Bloodshot](docs/studio.png)
+
 ## Prueba rápida
 
 1. Extrae el ZIP en una carpeta permanente de tu usuario. Necesitas Windows 10 x64 con Media Foundation, una CPU x86-64-v3 (AVX2) y las bibliotecas de [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). El ejecutable experimental está sin firmar. Puedes revisar el código y compilarlo antes de usarlo.
-2. Abre **Iniciar.cmd**. La webcam empieza apagada. Usa **P** para probar la pizarra con el ratón. Arrastra para dibujar. Pulsa P de nuevo para salir de la prueba.
-3. Para usar tu mano, pulsa **C** y permite el acceso a la webcam en Windows. Prueba con el dorso o la palma hacia la cámara, a buena distancia y con toda la mano en el encuadre.
+2. Haz doble clic en **Bloodshot.exe**. La webcam empieza apagada. Haz clic en **Probar con ratón**, arrastra para dibujar y selecciona **Salir de prueba** para volver. Puedes crear un acceso directo al ejecutable sin mover los archivos.
+3. Para usar tu mano, pulsa **Encender cámara** y permite el acceso a la webcam en Windows. Prueba con el dorso o la palma hacia la cámara, a buena distancia y con toda la mano en el encuadre.
 4. Mantén una **V** con índice y medio durante aproximadamente un segundo. Con el dibujo activo, extiende el índice y el pulgar formando una **L**, con los demás dedos recogidos. Dibuja el círculo, recoge el pulgar, mueve la mano y vuelve a formar la L para dibujar una flecha. Repite la V para pausar. La palma abierta durante 1,5 segundos borra el dibujo mientras esté activo.
 
 ## Probar en una reunión
 
-1. Cierra el navegador y los clientes de llamadas. Ejecuta **Registrar.cmd** desde la carpeta extraída, sin elevar permisos. Registra la DLL de 64 bits en las clases COM y la categoría de captura de vídeo de tu usuario. Si mueves la carpeta, repite el registro.
-2. Inicia Bloodshot y selecciona **P**. Abre Google Meet y busca **Bloodshot Camera** en los ajustes de vídeo. Dibuja con el ratón y verifica la orientación con un segundo dispositivo sin audio. Pulsa **C** en Bloodshot para sustituir la pizarra por la cámara física. Desactiva fondos y efectos del cliente si interfieren con los trazos.
-3. Si el cliente no muestra la fuente, reinícialo por completo y comprueba que usa DirectShow de 64 bits. Hay clientes que solo leen cámaras de Media Foundation o limitan las cámaras virtuales. La lista de clientes compatibles aún está por medir. Para aislar un fallo, cierra Bloodshot y ejecuta **Smoke.exe** desde una consola en la carpeta de la aplicación. Comprueba el filtro directamente sin usar el registro ni la webcam.
-4. Pulsa **C** para apagar la captura o **Esc** para salir. Cierra los clientes y ejecuta **Quitar.cmd** antes de eliminar el directorio. Solo retira las dos claves de Bloodshot del usuario.
+1. Cierra el navegador y los clientes de llamadas. En Bloodshot pulsa **Registrar cámara virtual** y confirma la operación. No se requieren permisos de administrador. Registra la DLL de 64 bits en las clases COM y la categoría de captura de vídeo de tu usuario. Si mueves la carpeta, repite el registro.
+2. Selecciona **Probar con ratón**. Abre Google Meet y busca **Bloodshot Camera** en los ajustes de vídeo. Dibuja con el ratón y verifica la orientación con un segundo dispositivo sin audio. Pulsa **Usar cámara** en Bloodshot para sustituir la pizarra por la cámara física. Desactiva fondos y efectos del cliente si interfieren con los trazos.
+3. Si el cliente no muestra la fuente, reinícialo por completo y comprueba que usa DirectShow de 64 bits. Hay clientes que solo leen cámaras de Media Foundation o limitan las cámaras virtuales. La lista de clientes compatibles aún está por medir. El botón **Quitar cámara virtual** indica que el registro del usuario coincide con esta carpeta. La compatibilidad final depende del cliente.
+4. Usa **Apagar cámara** para detener la captura. Antes de borrar la carpeta, cierra los clientes y pulsa **Quitar cámara virtual** en Bloodshot. Esta opción solo retira las dos claves de Bloodshot del usuario.
 
 **Privacidad.** El vídeo se procesa localmente. Mientras el estudio está abierto, publica los fotogramas en memoria compartida de la sesión de Windows. Otros procesos con acceso a esa memoria pueden leerlos. Tanto la pizarra de prueba como el vídeo con trazos son visibles al elegir la cámara virtual. Pausar el lápiz conserva la imagen y la tinta. Silenciar el vídeo en Meet no detiene la captura de Bloodshot. El filtro devuelve negro al perder la señal durante medio segundo.
 
 ## Controles
 
+La ventana permite elegir modo, color y grosor. El botón **Guía de gestos** está disponible al inicio. Puedes minimizar Bloodshot sin detener la captura. Haz clic en el icono del área de notificaciones para restaurar la ventana o clic derecho para activar o pausar el dibujo y salir. Al cerrar la ventana, se detiene la aplicación.
+
 | Entrada | Acción |
 | --- | --- |
+| H / R | Mostrar la guía de gestos / gestionar la cámara virtual |
 | C / N | Encender o apagar la webcam / pasar a la siguiente disponible |
 | P | Entrar o salir de la pizarra de prueba con ratón |
 | V sostenida / D | Activar o pausar los gestos |
@@ -40,9 +45,9 @@ Los atajos funcionan con la ventana enfocada. Cambiar de fuente, perfil o espejo
 
 ## Desarrollo
 
-La aplicación, la lógica de los gestos, el dibujo y el filtro COM están escritos en [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19). La inferencia usa la biblioteca nativa de [ONNX Runtime 1.22](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) y los modelos [BlazePalm](https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe) y [HandPose](https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe) de OpenCV Zoo. La captura utiliza Media Foundation y la vista previa usa GDI. Los scripts de compilación y registro son Bash y CMD. Los avisos de terceros se incluyen en el ZIP.
+La aplicación, la lógica de los gestos, el dibujo y el filtro COM están escritos en [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19). La inferencia usa la biblioteca nativa de [ONNX Runtime 1.22](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) y los modelos [BlazePalm](https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe) y [HandPose](https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe) de OpenCV Zoo. La captura utiliza Media Foundation y la vista previa usa GDI. El registro de la cámara y la bandeja de Windows están escritos en Blood. El proceso de compilación usa Bash. Los avisos de terceros se incluyen en el ZIP.
 
-Para compilar desde Linux x86-64 se usaron Debian 13, Blood 0.0.19 con su almacén estándar, Clang y LLD 19, las bibliotecas de MinGW-w64 x64 y libgcc posix. Se requieren curl, zip y unzip. Pon blood, clang y ld.lld en PATH. BLOOD_ROOT apunta al directorio del archivo oficial extraído con sus licencias. Si las rutas de Debian difieren, define MINGW_LIB y GCC_LIB como en tools/link.sh.
+Para compilar desde Linux x86-64 se usaron Debian 13, Blood 0.0.19 con su almacén estándar, Clang y LLD 19, las bibliotecas de MinGW-w64 x64 y libgcc posix. Se requieren curl, zip, unzip y x86_64-w64-mingw32-windres del paquete binutils-mingw-w64-x86-64. Pon blood, clang y ld.lld en PATH. BLOOD_ROOT apunta al directorio del archivo oficial extraído con sus licencias. Si las rutas de Debian difieren, define MINGW_LIB y GCC_LIB como en tools/link.sh.
 
 ```bash
 export BLOOD_ROOT=/ruta/al/blood-extraido
@@ -60,4 +65,4 @@ Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de ded
 
 En Linux x86-64 con dos CPU virtuales, una ejecución de 100 detecciones dio una mediana de 8,9 ms y un percentil 95 de 45,0 ms. Esta medición excluye la captura, el dibujo, la entrega y la videollamada. No demuestra una ventaja sobre otros lenguajes. Para una comparación justa hay que repetir el mismo vídeo, modelos, número de hilos y resolución en el mismo equipo y registrar CPU, memoria, latencia y fotogramas perdidos.
 
-En Wine se probó la aplicación de Windows con el ratón y un grafo DirectShow con Sample Grabber y Null Renderer. La prueba comprueba el orden vertical de los píxeles y la salida en negro cuando caduca el último fotograma. Registrar.cmd escribió las claves de usuario en Wine y Quitar.cmd las retiró. Durante la prueba, Wine no reflejó las claves del usuario en HKEY_CLASSES_ROOT. Smoke.exe carga la DLL por ruta directa. El descubrimiento del dispositivo en Google Meet y otros clientes de Windows sigue pendiente.
+En Wine se probó la aplicación de Windows con el ratón y un grafo DirectShow con Sample Grabber y Null Renderer. La prueba comprueba el orden vertical de los píxeles y la salida en negro cuando caduca el último fotograma. El panel de Bloodshot escribió, comprobó y retiró las claves por usuario en Wine. También se probó el menú de la bandeja. Durante la prueba, Wine no reflejó las claves del usuario en HKEY_CLASSES_ROOT. La prueba de desarrollo dist/Smoke.exe carga la DLL directamente desde dist y se ejecuta con el estudio cerrado. Se excluye del ZIP para usuarios. El descubrimiento del dispositivo en Google Meet y otros clientes de Windows sigue pendiente.

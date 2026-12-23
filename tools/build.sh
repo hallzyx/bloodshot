@@ -16,11 +16,13 @@ build() {
 build . app bloodshot.main
 build camera cam bloodshot --emit cdylib
 build tools/smoke smoke bloodshot.main
-for f in windows/*.cmd; do sed 's/\r*$//;s/$/\r/' "$f" >"dist/${f##*/}"; done
+
+mkdir -p dist/docs
+cp docs/studio.png dist/docs/
 cp README.md dist/
 bloodroot=${BLOOD_ROOT:-$(dirname "$(command -v blood)")}
 cp "$bloodroot/LICENSE" dist/notices/BLOOD-LICENSE
 cp "$bloodroot"/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/notices/
 cp notices/* dist/notices/
-(cd dist && zip -q -r ../build/Bloodshot-win64.zip Bloodshot.exe BloodshotCamera.dll Smoke.exe *.cmd README.md onnxruntime.dll *.onnx notices)
+(cd dist && zip -q -FS -r ../build/Bloodshot-win64.zip Bloodshot.exe BloodshotCamera.dll README.md docs/studio.png onnxruntime.dll palm_detection_mediapipe.onnx handpose_estimation_mediapipe.onnx notices)
 sha256sum build/Bloodshot-win64.zip
