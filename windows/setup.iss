@@ -13,12 +13,13 @@ AppId=hallzyx.Bloodshot
 AppName=Bloodshot
 AppVersion={#AppVer}
 AppVerName=Bloodshot {#AppVer}
-AppPublisher=hallzyx
+AppPublisher=ARROZ TEK
 AppPublisherURL=https://github.com/hallzyx/bloodshot
 AppSupportURL=https://github.com/hallzyx/bloodshot/issues
 AppUpdatesURL=https://github.com/hallzyx/bloodshot/releases
 VersionInfoVersion={#AppVer}.0
 VersionInfoProductName=Bloodshot
+VersionInfoCompany=ARROZ TEK
 VersionInfoDescription=Instalador de Bloodshot
 SetupArchitecture=x64
 ArchitecturesAllowed=x64os
@@ -45,7 +46,7 @@ OutputBaseFilename=Bloodshot-Setup-{#AppVer}-x64
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Messages]
-WelcomeLabel1=Instalar [name/ver]
+WelcomeLabel1=Instalar [name/ver] de ARROZ TEK
 WelcomeLabel2=Bloodshot te permite dibujar con la mano sobre tu cámara. El vídeo se procesa en tu equipo.%n%nCierra Bloodshot y las aplicaciones de videollamada antes de continuar. El asistente instalará la aplicación solo para tu usuario.%n%nLa cámara empieza apagada. Para usarla en una reunión, pulsa «Registrar cámara virtual» en Bloodshot.
 
 [Tasks]

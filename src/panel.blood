@@ -197,6 +197,7 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
             .Space=>c"Apunta con el índice y mantén Espacio para dibujar."
         })
         center(dc,20,504,640,20,MUTED,c"V para activar o pausar    /    Palma para borrar    /    G para cambiar el gesto")
+        center(dc,20,526,640,20,MUTED,c"Bloodshot   /   ARROZ TEK")
     }
     let _=Gdi.select(dc,normal)
     button(dc,20,572,183,BLOCK,LIGHT,if live {c"Apagar cámara"} else if demo {c"Usar cámara"} else {c"Guía de gestos"})
