@@ -6,10 +6,12 @@ Dibuja sobre tu propia cámara con una mano. Bloodshot combina vídeo y trazos l
 
 ![Interfaz de escritorio de Bloodshot](docs/studio.png)
 
-## Prueba rápida
+## Instalación y primera prueba
 
-1. Extrae el ZIP en una carpeta permanente de tu usuario. Necesitas Windows 10 x64 con Media Foundation, una CPU x86-64-v3 (AVX2) y las bibliotecas de [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). El ejecutable experimental está sin firmar. Puedes revisar el código y compilarlo antes de usarlo.
-2. Haz doble clic en **Bloodshot.exe**. La webcam empieza apagada. Haz clic en **Probar con ratón**, arrastra para dibujar y selecciona **Salir de prueba** para volver. Puedes crear un acceso directo al ejecutable sin mover los archivos.
+Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x86-64-v3 (AVX2) y las bibliotecas de [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Los ejecutables experimentales están sin firmar. El instalador ofrece abrir la descarga oficial de Microsoft si faltan las bibliotecas.
+
+1. Ejecuta `Bloodshot-Setup-<versión>-x64.exe` y sigue el asistente. Instala la aplicación para tu usuario, en `%LOCALAPPDATA%\Programs\Bloodshot`. Si usabas una copia portátil, pulsa primero **Quitar cámara virtual** en esa copia si está registrada y ciérrala.
+2. Abre **Bloodshot** desde Inicio. La webcam empieza apagada. Haz clic en **Probar con ratón**, arrastra para dibujar y selecciona **Salir de prueba** para volver. Si has compilado la versión portátil, extrae el ZIP en una carpeta permanente y ejecuta **Bloodshot.exe**.
 3. Para usar tu mano, pulsa **Encender cámara** y permite el acceso a la webcam en Windows. Prueba con el dorso o la palma hacia la cámara, a buena distancia y con toda la mano en el encuadre.
 4. Mantén una **V** con índice y medio durante aproximadamente un segundo. Con el dibujo activo, extiende el índice y el pulgar formando una **L**, con los demás dedos recogidos. Dibuja el círculo, recoge el pulgar, mueve la mano y vuelve a formar la L para dibujar una flecha. Repite la V para pausar. La palma abierta durante 1,5 segundos borra el dibujo mientras esté activo.
 
@@ -18,9 +20,15 @@ Dibuja sobre tu propia cámara con una mano. Bloodshot combina vídeo y trazos l
 1. Cierra el navegador y los clientes de llamadas. En Bloodshot pulsa **Registrar cámara virtual** y confirma la operación. No se requieren permisos de administrador. Registra la DLL de 64 bits en las clases COM y la categoría de captura de vídeo de tu usuario. Si mueves la carpeta, repite el registro.
 2. Selecciona **Probar con ratón**. Abre Google Meet y busca **Bloodshot Camera** en los ajustes de vídeo. Dibuja con el ratón y verifica la orientación con un segundo dispositivo sin audio. Pulsa **Usar cámara** en Bloodshot para sustituir la pizarra por la cámara física. Desactiva fondos y efectos del cliente si interfieren con los trazos.
 3. Si el cliente no muestra la fuente, reinícialo por completo y comprueba que usa DirectShow de 64 bits. Hay clientes que solo leen cámaras de Media Foundation o limitan las cámaras virtuales. La lista de clientes compatibles aún está por medir. El botón **Quitar cámara virtual** indica que el registro del usuario coincide con esta carpeta. La compatibilidad final depende del cliente.
-4. Usa **Apagar cámara** para detener la captura. Antes de borrar la carpeta, cierra los clientes y pulsa **Quitar cámara virtual** en Bloodshot. Esta opción solo retira las dos claves de Bloodshot del usuario.
+4. Usa **Apagar cámara** para detener la captura. En la edición portátil, cierra los clientes y pulsa **Quitar cámara virtual** antes de borrar la carpeta.
 
 **Privacidad.** El vídeo se procesa localmente. Mientras el estudio está abierto, publica los fotogramas en memoria compartida de la sesión de Windows. Otros procesos con acceso a esa memoria pueden leerlos. Tanto la pizarra de prueba como el vídeo con trazos son visibles al elegir la cámara virtual. Pausar el lápiz conserva la imagen y la tinta. Silenciar el vídeo en Meet no detiene la captura de Bloodshot. El filtro devuelve negro al perder la señal durante medio segundo.
+
+## Actualizaciones y desinstalación
+
+Cierra Bloodshot y las aplicaciones que usan la cámara antes de actualizar o desinstalar. La versión aparece en el título de la ventana y en **Aplicaciones y características** de Windows. Para actualizar, abre manualmente el instalador de la nueva versión. Conserva la ubicación y el registro de la cámara. El instalador bloquea el cambio a versiones anteriores.
+
+Para desinstalar, entra en **Configuración → Aplicaciones → Aplicaciones y características**, selecciona Bloodshot y pulsa **Desinstalar**. Se elimina el registro de la cámara si apunta a la DLL de esta instalación.
 
 ## Controles
 
@@ -45,7 +53,7 @@ Los atajos funcionan con la ventana enfocada. Cambiar de fuente, perfil o espejo
 
 ## Desarrollo
 
-La aplicación, la lógica de los gestos, el dibujo y el filtro COM están escritos en [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19). La inferencia usa la biblioteca nativa de [ONNX Runtime 1.22](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) y los modelos [BlazePalm](https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe) y [HandPose](https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe) de OpenCV Zoo. La captura utiliza Media Foundation y la vista previa usa GDI. El registro de la cámara y la bandeja de Windows están escritos en Blood. El proceso de compilación usa Bash. Los avisos de terceros se incluyen en el ZIP.
+La aplicación, la lógica de los gestos, el dibujo y el filtro COM están escritos en [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19). La inferencia usa la biblioteca nativa de [ONNX Runtime 1.22](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) y los modelos [BlazePalm](https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe) y [HandPose](https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe) de OpenCV Zoo. La captura utiliza Media Foundation y la vista previa usa GDI. El registro de la cámara y la bandeja de Windows están escritos en Blood. El proceso de compilación usa Bash. Los avisos de terceros se incluyen en el instalador y en el ZIP.
 
 Para compilar desde Linux x86-64 se usaron Debian 13, Blood 0.0.19 con su almacén estándar, Clang y LLD 19, las bibliotecas de MinGW-w64 x64 y libgcc posix. Se requieren curl, zip, unzip y x86_64-w64-mingw32-windres del paquete binutils-mingw-w64-x86-64. Pon blood, clang y ld.lld en PATH. BLOOD_ROOT apunta al directorio del archivo oficial extraído con sus licencias. Si las rutas de Debian difieren, define MINGW_LIB y GCC_LIB como en tools/link.sh.
 
@@ -60,6 +68,13 @@ bash tools/benchmark.sh
 El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra.
 
 Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de dedos se expresan en función del tamaño de la palma. `src/vision.blood` transforma las coordenadas y ejecuta los modelos. `src/studio.blood` controla la captura y la salida. `camera/src` implementa DirectShow y `tools/smoke` actúa como cliente de prueba.
+
+## Preparar otra versión
+
+1. Cambia `version` en `package.blood` siguiendo el formato numérico `mayor.menor.parche`. Añade las notas en `docs/releases/<versión>.md`. La aplicación y la DLL incorporan esa versión al compilar.
+2. Ejecuta `bash tools/build.sh`. Para generar el instalador desde Linux, instala [Inno Setup 7.1.1 x64](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) en Wine con la unidad Z predeterminada. Define `ISCC` si la ruta en Windows difiere de `C:\Inno\ISCC.exe`. Ejecuta `bash tools/installer.sh`. Comprueba el EXE y su archivo SHA-256 en `build/`.
+3. Prueba una instalación nueva, abre la aplicación, registra la cámara y reinstala sobre la misma carpeta. Verifica que solo aparezca una entrada en Aplicaciones, que se conserve la cámara y que el desinstalador quite los accesos y el registro. Verifica también la captura con una webcam y un cliente real antes de publicar.
+4. Tras subir los cambios a main, ejecuta `bash tools/draft.sh` con GitHub CLI autenticada. El script adjunta ambos archivos a un borrador de GitHub Releases. Solo las personas con acceso de escritura al repositorio pueden verlo. Publicar la versión es un paso manual independiente.
 
 ## Evidencia y límites
 
