@@ -9,3 +9,5 @@
 /bloodshot
 dist/
 build/
+/camera/src/memory.blood
+/tools/smoke/src/memory.blood

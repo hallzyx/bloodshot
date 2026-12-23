@@ -1,0 +1,116 @@
+namespace bloodshot
+// Slot numbering is shared with methods.blood. HRESULT and ULONG are 32-bit on Win64.
+priv fn dispatch(op:u64,p:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64) -> u32 needs { Methods,Memory,Native,Call,std.Unsafe } {
+    let obj=word(p,1)
+    let kind=word(p,2)
+    match op {
+        1 => { return query(p,a,b) }
+        2 => {
+            Native.lock(obj+160)
+            let count=read_q(obj+168)+1
+            put_q(obj+168,count)
+            Native.unlock(obj+160)
+            return count.to_u32()
+        }
+        3 => { return dispose(obj) }
+        4 => {
+            if a!=0 { return 0x80040110 }
+            return instantiate(1,b,c)
+        }
+        5 => {}
+        6 => { if a==0 { return NIL }
+            guid(a,CLASS_A,CLASS_B) }
+        7 => { return stop_stream(obj) }
+        8 => { if run_stream(obj)!=0 { return FAIL }
+            put_d(obj+224,1) }
+        9 => { if run_stream(obj)!=0 { return FAIL }
+            put_d(obj+224,2) }
+        10 => { if b==0 { return NIL }
+            put_d(b,read_d(obj+224)) }
+        11 => { add(a)
+            drop_ref(read_q(obj+184))
+            put_q(obj+184,a) }
+        12 => { return give(a,read_q(obj+184)) }
+        13 => { if a==0 { return NIL }
+            put_q(a,make(6,obj)) }
+        14 => { if a==0 || read_w(a)!=67 { return 0x80040216 }
+            return give(b,obj+32) }
+        15 => { if a==0 { return NIL }
+            wide(a,"Bloodshot Camera")
+            return give(a+256,read_q(obj+176)) }
+        16 => { put_q(obj+176,a) }
+        17 => { if a!=0 { put_q(a,0) }
+            return UNSUPPORTED }
+        18 => { return connect(obj,a,b) }
+        19 => { return 0x80040208 }
+        20 => {
+            if read_q(obj+192)==0 { return 1 }
+            let _=stop_stream(obj)
+            for off in [192u64,200u64,208u64] {
+                let value=read_q(obj+off)
+                put_q(obj+off,0)
+                drop_ref(value)
+            }
+        }
+        21 => { if read_q(obj+192)==0 { if a!=0 {put_q(a,0)}
+                return OFFLINE }
+            return give(a,read_q(obj+192)) }
+        22 => { if read_q(obj+192)==0 { return OFFLINE }
+            return fill_type(a) }
+        23 => { if a==0 { return NIL }
+            put_d(a+8,1)
+            wide(a+12,"Capture")
+            return give(a,obj) }
+        24 => { if a==0 { return NIL }
+            put_d(a,1) }
+        25 => { if a==0 { return NIL }
+            let name=Native.task(16)
+            if name==0 { return FAIL }
+            wide(name,"Capture")
+            put_q(a,name) }
+        26 => { if !valid(a) { return 1 } }
+        27 => { if a==0 { return NIL }
+            put_q(a,make(7,obj)) }
+        33 => { if a!=0 && !valid(a) { return 0x8004022a } }
+        34 => { return offer(a) }
+        35 => { if a==0 || b==0 { return NIL }
+            put_d(a,1)
+            put_d(b,128) }
+        36 => { if (a&0xffffffff)!=0 { return 1 }
+            return caps(b,c) }
+        38 => {
+            if !is_id(a,0x11d115679b00f101,0xc5613700aa00f1b3) || (b&0xffffffff)!=0 { return 0x80070490 }
+            if g!=0 { put_d(g,16) }
+            if e!=0 {
+                if (f&0xffffffff)<16 { return FAIL }
+                guid(e,0x11d10353fb6c4281,0xba16ccc000005f90)
+            }
+        }
+        39 => { if c==0 { return NIL }
+            if !is_id(a,0x11d115679b00f101,0xc5613700aa00f1b3) || (b&0xffffffff)!=0 { return 0x80070490 }
+            put_d(c,1) }
+        40 => { return 1 }
+        41 => {
+            if c!=0 { put_d(c,0) }
+            if (a&0xffffffff)==0 { return 0 }
+            if b==0 { return NIL }
+            if read_q(obj+248)!=0 { return 1 }
+            let hr=if kind==6 { give(b,read_q(obj+240)+32) } else { offer(b) }
+            if hr!=0 { return hr }
+            if c!=0 { put_d(c,1) }
+            put_q(obj+248,1)
+            if (a&0xffffffff)!=1 { return 1 }
+        }
+        42 => { if (a&0xffffffff)==0 { return 0 }
+            let old=read_q(obj+248)
+            put_q(obj+248,1)
+            if old!=0 || (a&0xffffffff)!=1 { return 1 } }
+        43 => { put_q(obj+248,0) }
+        44 => { if a==0 { return NIL }
+            let clone=make(kind,read_q(obj+240))
+            put_q(clone+248,read_q(obj+248))
+            put_q(a,clone) }
+        _ => { return UNSUPPORTED }
+    }
+    0
+}

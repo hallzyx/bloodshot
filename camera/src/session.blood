@@ -1,0 +1,126 @@
+namespace bloodshot
+// A fresh view for each sample lets the publisher exit or restart independently.
+// DirectShow RGB32 with positive height stores the last scanline first.
+priv fn receive(dst:u64) needs { Native,Memory,std.Unsafe } {
+    let h=Native.open(4,0,c"Local\\BloodshotFrame_v1")
+    if h!=0 {
+        defer { let _=Native.close(h) }
+        let p=Native.view(h,4,0,0,SIZE+16)
+        if p!=0 {
+            defer { let _=Native.unmap(p) }
+            let seq=read_q(p)
+            let stamp=read_q(p+8)
+            let now=Native.time()
+            if stamp!=0 && stamp<=now && now-stamp<500 && seq%2==0 {
+                for y in 0..480u64 { copy(dst+2560*y,p+16+2560*(479-y),2560) }
+                if seq==read_q(p) { return }
+            }
+        }
+    }
+    zero(dst,SIZE)
+}
+priv fn deliver(p:u64) -> u32 needs { Memory,Native,Call,std.Unsafe } {
+    let hr=Native.init(0,0)
+    defer { if hr>=0 { Native.done() } }
+    let stop=read_q(p+232)
+    let pool=read_q(p+200)
+    let sink=read_q(p+208)
+    let tmp=alloc(32)
+    defer { free(tmp) }
+    let start=Native.time()
+    let n:u64=0
+    while Native.wait(stop,0)==258 {
+        if failed(Call.n5(vt(pool,7),pool,tmp,0,0,0)) { break }
+        let sample=read_q(tmp)
+        if sample==0 { break }
+        defer { drop_ref(sample) }
+        if (Call.n1(vt(sample,4),sample)&0xffffffff)<SIZE || failed(Call.n2(vt(sample,3),sample,tmp+8)) { break }
+        receive(read_q(tmp+8))
+        put_q(tmp+16,n*333333)
+        put_q(tmp+24,(n+1)*333333)
+        let _=Call.n3(vt(sample,6),sample,tmp+16,tmp+24)
+        let _=Call.n2(vt(sample,8),sample,1)
+        let _=Call.n2(vt(sample,12),sample,SIZE)
+        let _=Call.n2(vt(sample,16),sample,if n==0 {1} else {0})
+        if failed(Call.n2(vt(sink,6),sink,sample)) { break }
+        n+=1
+        let deadline=start+n*1000/30
+        let now=Native.time()
+        if deadline>now && Native.wait(stop,(deadline-now).to_u32())!=258 { break }
+    }
+    0
+}
+priv fn stop_stream(p:u64) -> u32 needs { Native,Call,std.Unsafe } {
+    let thread=read_q(p+216)
+    if thread!=0 {
+        let event=read_q(p+232)
+        let _=Native.signal(event)
+        let pool=read_q(p+200)
+        let _=Call.n1(vt(pool,6),pool)
+        let _=Native.wait(thread,0xffffffff)
+        let _=Native.close(thread)
+        let _=Native.close(event)
+        put_q(p+216,0)
+    }
+    put_d(p+224,0)
+    0
+}
+priv fn run_stream(p:u64) -> u32 needs { Native,Call,Methods,std.Unsafe } {
+    if read_q(p+216)!=0 { return 0 }
+    let pool=read_q(p+200)
+    if pool!=0 {
+        if failed(Call.n1(vt(pool,5),pool)) { return FAIL }
+        let event=Native.event(0,1,0,0)
+        if event==0 { return FAIL }
+        put_q(p+232,event)
+        let th=Native.thread(0,0,Methods.worker().raw(),p,0,0)
+        if th==0 { let _=Native.close(event)
+            return FAIL }
+        put_q(p+216,th)
+    }
+    put_d(p+224,2)
+    0
+}
+priv fn connect(p:u64,peer:u64,t:u64) -> u32 needs { Native,Call,Memory,std.Unsafe } {
+    if peer==0 { return NIL }
+    if read_q(p+192)!=0 { return 0x80040204 }
+    if t!=0 && read_d(t+72)!=0 && !valid(t) { return 0x8004022a }
+    let tmp=alloc(176)
+    defer { free(tmp) }
+    guid(tmp,0x11ce0ad456a8689d,DS)
+    if failed(Call.n3(vt(peer,0),peer,tmp,tmp+16)) { return NO }
+    let sink=read_q(tmp+16)
+    let mt=tmp+80
+    if fill_type(mt)!=0 { drop_ref(sink)
+        return FAIL }
+    defer { Native.release(read_q(mt+80)) }
+    if failed(Call.n3(vt(peer,4),peer,p+32,mt)) { drop_ref(sink)
+        return 0x8004022a }
+    let success=false
+    defer {
+        if !success {
+            let _=Call.n1(vt(peer,5),peer)
+            drop_ref(read_q(tmp+24))
+            drop_ref(sink)
+        }
+    }
+    if failed(Call.n2(vt(sink,3),sink,tmp+24)) || read_q(tmp+24)==0 {
+        guid(tmp,0x11d0b1991e651cc0,0x452cc34fc0001282)
+        guid(tmp+32,0x11ce0ad456a8689c,DS)
+        if Native.create(tmp,0,1,tmp+32,tmp+24)<0 { return FAIL }
+        zero(tmp+32,16)
+    }
+    let pool=read_q(tmp+24)
+    if pool==0 { return FAIL }
+    put_d(tmp+32,3)
+    put_d(tmp+36,SIZE.to_u32())
+    put_d(tmp+40,1)
+    if failed(Call.n3(vt(pool,3),pool,tmp+32,tmp+48)) || read_d(tmp+52).to_u64()<SIZE ||
+       failed(Call.n3(vt(sink,4),sink,pool,0)) { return FAIL }
+    add(peer)
+    put_q(p+192,peer)
+    put_q(p+200,pool)
+    put_q(p+208,sink)
+    success=true
+    0
+}

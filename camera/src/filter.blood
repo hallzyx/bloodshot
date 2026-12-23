@@ -1,0 +1,112 @@
+namespace bloodshot
+priv extern service Native {
+    fn create(cls:u64,outer:u64,ctx:u32,iid:u64,out:u64) -> i32 = "CoCreateInstance";
+    fn task(n:u64) -> u64 = "CoTaskMemAlloc";
+    fn release(p:u64) = "CoTaskMemFree";
+    fn lock(p:u64) = "AcquireSRWLockExclusive";
+    fn unlock(p:u64) = "ReleaseSRWLockExclusive";
+    fn thread(attr:u64,stack:u64,proc:u64,arg:u64,flags:u32,id:u64) -> u64 = "CreateThread";
+    fn event(attr:u64,manual:i32,state:i32,name:u64) -> u64 = "CreateEventA";
+    fn signal(h:u64) -> i32 = "SetEvent";
+    fn wait(h:u64,time:u32) -> u32 = "WaitForSingleObject";
+    fn close(h:u64) -> i32 = "CloseHandle";
+    fn open(access:u32,inherit:i32,name:std.ffi.CStr) -> u64 = "OpenFileMappingA";
+    fn view(h:u64,access:u32,hi:u32,lo:u32,n:u64) -> u64 = "MapViewOfFile";
+    fn unmap(p:u64) -> i32 = "UnmapViewOfFile";
+    fn time() -> u64 = "GetTickCount64";
+    fn init(p:u64,mode:u32) -> i32 = "CoInitializeEx";
+    fn done() = "CoUninitialize";
+}
+priv const NO:u32=0x80004002
+priv const NIL:u32=0x80004003
+priv const FAIL:u32=0x80004005
+priv const UNSUPPORTED:u32=0x80004001
+priv const OFFLINE:u32=0x80040209
+priv const SIZE:u64=1228800
+priv const CLASS_A:u64=0x46b287bda5b4d501
+priv const CLASS_B:u64=0x85190c9fde1b0f9f
+priv const DS:u64=0x70a70baf20003ab0
+priv const COM:u64=0x46000000000000c0
+priv fn guid(p:u64,a:u64,b:u64) needs { std.Unsafe } {
+    // GUID alignment is 4 bytes in DirectShow's packed media structures.
+    put_d(p,(a&0xffffffff).to_u32())
+    put_d(p+4,(a>>32).to_u32())
+    put_d(p+8,(b&0xffffffff).to_u32())
+    put_d(p+12,(b>>32).to_u32())
+}
+priv fn is_id(p:u64,a:u64,b:u64) -> bool needs { std.Unsafe } {
+    p!=0 && read_d(p).to_u64()==(a&0xffffffff) && read_d(p+4).to_u64()==(a>>32)
+    && read_d(p+8).to_u64()==(b&0xffffffff) && read_d(p+12).to_u64()==(b>>32)
+}
+priv fn failed(n:u64) -> bool { (n&0x80000000)!=0 }
+priv fn add(p:u64) needs { std.Unsafe,Call } { if p!=0 { let _=Call.n1(vt(p,1),p) } }
+priv fn drop_ref(p:u64) needs { std.Unsafe,Call } { if p!=0 { let _=Call.n1(vt(p,2),p) } }
+priv fn give(out:u64,p:u64) -> u32 needs { std.Unsafe,Call } {
+    if out==0 { return NIL }
+    put_q(out,p)
+    add(p)
+    0
+}
+// Object layout. Each interface starts at a 32-byte boundary with a
+// vtable, an owning pointer and a kind. All share one locked refcount.
+// 160 lock, 168 refs, 176 graph (weak), 184 clock, 192 peer, 200 allocator,
+// 208 input, 216 worker, 224 state, 232 stop event, 240 enum parent, 248 cursor.
+priv fn make(kind:u64,parent:u64) -> u64 needs { Methods,Memory,std.Unsafe,Call } {
+    let p=alloc(1152)
+    init_table(p,p,kind,p+320)
+    if kind==1 {
+        for i in 1..5u64 { init_table(p+32*i,p,i+1,p+320+160*i) }
+    }
+    put_q(p+168,1)
+    put_q(p+240,parent)
+    add(parent)
+    p
+}
+priv fn query(p:u64,iid:u64,out:u64) -> u32 needs { Call,std.Unsafe } {
+    if iid==0 || out==0 { return NIL }
+    put_q(out,0)
+    let root=word(p,1)
+    let kind=word(p,2)
+    let is_pin=kind>=2 && kind<=4
+    if is_id(iid,0,COM) { return give(out,if is_pin {root+32} else {root}) }
+    if kind==0 && is_id(iid,1,COM) { return give(out,p) }
+    if kind==6 && is_id(iid,0x11ce0ad456a86892,DS) { return give(out,p) }
+    if kind==7 && is_id(iid,0x11ce846b89c31040,0x5a595500aa00d397) { return give(out,p) }
+    if kind==1 || kind==5 {
+        if is_id(iid,0x11ce0ad456a86895,DS) || is_id(iid,0x11ce0ad456a86899,DS) || is_id(iid,0x10c,COM) { return give(out,root) }
+        if is_id(iid,0x11d1a8902dd74950,0x75f305c9a000e8ab) { return give(out,root+128) }
+    }
+    if is_pin {
+        if is_id(iid,0x11ce0ad456a86891,DS) { return give(out,root+32) }
+        if is_id(iid,0x11d030acc6e13340,0x568911c9a0008ca1) { return give(out,root+64) }
+        if is_id(iid,0x11d0515c31efac30,0x93be6100aa00aaa9) { return give(out,root+96) }
+    }
+    NO
+}
+priv fn dispose(obj:u64) -> u32 needs { Memory,Native,Call,std.Unsafe } {
+    Native.lock(obj+160)
+    let refs=read_q(obj+168)-1
+    put_q(obj+168,refs)
+    Native.unlock(obj+160)
+    if refs==0 {
+        for i in [184u64,192u64,200u64,208u64,240u64] { drop_ref(read_q(obj+i)) }
+        free(obj)
+    }
+    refs.to_u32()
+}
+priv fn instantiate(kind:u64,iid:u64,out:u64) -> u32 needs { Methods,Native,Memory,Call,std.Unsafe } {
+    let p=make(kind,0)
+    let result=query(p,iid,out)
+    let _=dispose(p)
+    result
+}
+@export("DllGetClassObject")
+pub fn factory(cls:u64,iid:u64,out:u64) -> u32 {
+    provide { std.Unsafe } { provide { Methods,Memory,Call,Native } {
+        if !is_id(cls,CLASS_A,CLASS_B) { return 0x80040111 }
+        instantiate(0,iid,out)
+    } }
+}
+// Keep Blood's runtime loaded for the lifetime of the video client.
+@export("DllCanUnloadNow")
+pub fn pinned() -> u32 { 1 }

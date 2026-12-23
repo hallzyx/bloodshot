@@ -1,0 +1,56 @@
+namespace bloodshot
+priv fn fill_type(t:u64) -> u32 needs { Memory,Native,std.Unsafe } {
+    if t==0 { return NIL }
+    zero(t,88)
+    let v=Native.task(88)
+    if v==0 { return FAIL }
+    zero(v,88)
+    guid(t,0x0010000073646976,0x719b3800aa000080)
+    guid(t+16,0x11ce524fe436eb7e,0x70a70baf2000539f)
+    put_d(t+32,1)
+    put_d(t+40,SIZE.to_u32())
+    guid(t+44,0x11cec35605589f80,0x5a595500aa0001bf)
+    put_d(t+72,88)
+    put_q(t+80,v)
+    put_d(v+32,294912000)
+    put_q(v+40,333333)
+    put_d(v+48,40)
+    put_d(v+52,640)
+    put_d(v+56,480)
+    put_w(v+60,1)
+    put_w(v+62,32)
+    put_d(v+68,SIZE.to_u32())
+    0
+}
+priv fn offer(out:u64) -> u32 needs { Native,Memory,std.Unsafe } {
+    if out==0 { return NIL }
+    let t=Native.task(88)
+    if t==0 { return FAIL }
+    let hr=fill_type(t)
+    if hr!=0 { Native.release(t)
+        return hr }
+    put_q(out,t)
+    0
+}
+priv fn valid(t:u64) -> bool needs { std.Unsafe } {
+    if t==0 || !is_id(t,0x0010000073646976,0x719b3800aa000080) ||
+       !is_id(t+16,0x11ce524fe436eb7e,0x70a70baf2000539f) ||
+       !is_id(t+44,0x11cec35605589f80,0x5a595500aa0001bf) || read_d(t+72)<88 { return false }
+    let v=read_q(t+80)
+    v!=0 && read_d(v+52)==640 && read_d(v+56)==480 && read_w(v+62)==32 && read_d(v+64)==0
+}
+priv fn caps(out:u64,p:u64) -> u32 needs { Native,Memory,std.Unsafe } {
+    if p==0 { return NIL }
+    zero(p,128)
+    guid(p,0x11cec35605589f80,0x5a595500aa0001bf)
+    for i in [20u64,28u64,36u64,60u64,68u64] {
+        put_d(p+i,640)
+        put_d(p+i+4,480)
+    }
+    for i in [44u64,48u64,52u64,56u64,76u64,80u64] { put_d(p+i,1) }
+    put_q(p+104,333333)
+    put_q(p+112,333333)
+    put_d(p+120,294912000)
+    put_d(p+124,294912000)
+    offer(out)
+}

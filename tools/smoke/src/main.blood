@@ -1,0 +1,114 @@
+namespace bloodshot
+priv extern service Smoke {
+    fn load(s:std.ffi.CStr) -> u64 = "LoadLibraryA";
+    fn address(lib:u64,s:std.ffi.CStr) -> u64 = "GetProcAddress";
+    fn init(res:u64,m:u32) -> i32 = "CoInitializeEx";
+    fn create(cls:u64,outer:u64,ctx:u32,iid:u64,out:u64) -> i32 = "CoCreateInstance";
+    fn done() = "CoUninitialize";
+    fn sleep(n:u32) = "Sleep";
+    fn log(s:std.ffi.CStr) -> i32 = "puts";
+    fn map(file:u64,security:u64,mode:u32,hi:u32,lo:u32,name:std.ffi.CStr) -> u64 = "CreateFileMappingA";
+    fn view(h:u64,access:u32,hi:u32,lo:u32,len:u64) -> u64 = "MapViewOfFile";
+    fn error() -> u32 = "GetLastError";
+    fn time() -> u64 = "GetTickCount64";
+}
+priv fn id(p:u64,a:u64,b:u64) -> u64 needs { std.Unsafe } {
+    put_q(p,a)
+    put_q(p+8,b)
+    p
+}
+priv fn ok(hr:u64) -> bool { (hr&0x80000000)==0 }
+priv fn release(p:u64) needs { Call,std.Unsafe } { let _=Call.n1(vt(p,2),p) }
+priv fn pin(filter:u64,index:u64) -> u64 needs { Memory,Call,std.Unsafe } {
+    let tmp=alloc(32)
+    defer { free(tmp) }
+    assert ok(Call.n2(vt(filter,10),filter,tmp))
+    let en=read_q(tmp)
+    defer { release(en) }
+    if index>0 { assert ok(Call.n2(vt(en,4),en,index)) }
+    assert Call.n4(vt(en,3),en,1,tmp+8,tmp+16)==0
+    read_q(tmp+8)
+}
+priv fn verify() needs { Memory,Smoke,Call,std.Unsafe } {
+    let _=Smoke.log(c"1. Load DLL and request IClassFactory")
+    let t=alloc(1024)
+    defer { free(t) }
+    let m=Smoke.map(std.u64.MAX,0,4,0,1228816,c"Local\\BloodshotFrame_v1")
+    assert m!=0 && Smoke.error()!=183
+    let frame=Smoke.view(m,2,0,0,1228816)
+    assert frame!=0
+    let lib=Smoke.load(c".\\BloodshotCamera.dll")
+    assert lib!=0
+    let get=Smoke.address(lib,c"DllGetClassObject")
+    assert get!=0
+    let ds:u64=0x70a70baf20003ab0
+    assert ok(Call.n3(get,id(t,0x46b287bda5b4d501,0x85190c9fde1b0f9f),id(t+16,1,0x46000000000000c0),t+32))
+    let factory=read_q(t+32)
+    defer { release(factory) }
+    let iid=id(t+48,0x11ce0ad456a86895,ds)
+    assert ok(Call.n4(vt(factory,3),factory,0,iid,t+64))
+    let filter=read_q(t+64)
+    defer { release(filter) }
+    let _=Smoke.log(c"2. Enumerate pin, IAMStreamConfig and media type")
+    let src=pin(filter,0)
+    defer { release(src) }
+    assert ok(Call.n3(vt(src,0),src,id(t,0x11d030acc6e13340,0x568911c9a0008ca1),t+72))
+    let cfg=read_q(t+72)
+    defer { release(cfg) }
+    assert ok(Call.n3(vt(cfg,5),cfg,t+80,t+84))
+    assert read_d(t+80)==1 && read_d(t+84)==128
+    assert ok(Call.n4(vt(cfg,6),cfg,0,t+88,t+256))
+    assert read_d(read_q(t+88)+40)==1228800
+    let _=Smoke.log(c"3. Create DirectShow graph and Sample Grabber")
+    assert Smoke.create(id(t,0x11ce524fe436ebb3,0x70a70baf2000539f),0,1,id(t+16,0x11ce0ad456a868a9,ds),t+96)>=0
+    let graph=read_q(t+96)
+    defer { release(graph) }
+    assert Smoke.create(id(t,0x11d33f08c1f400a0,0x379e030860000b9f),0,1,iid,t+104)>=0
+    let grab=read_q(t+104)
+    defer { release(grab) }
+    assert Smoke.create(id(t,0x11d33f08c1f400a4,0x379e030860000b9f),0,1,iid,t+112)>=0
+    let sink=read_q(t+112)
+    defer { release(sink) }
+    assert ok(Call.n3(vt(grab,0),grab,id(t,0x4fce11fe6b652fff,0x8fc7d7b56602ad92),t+120))
+    let reader=read_q(t+120)
+    defer { release(reader) }
+    assert ok(Call.n2(vt(reader,6),reader,1))
+    for obj in [filter,grab,sink] { assert ok(Call.n3(vt(graph,3),graph,obj,0)) }
+    let _=Smoke.log(c"4. Connect pins and start the graph")
+    let input=pin(grab,0)
+    defer { release(input) }
+    let output=pin(grab,1)
+    defer { release(output) }
+    let endpin=pin(sink,0)
+    defer { release(endpin) }
+    assert ok(Call.n4(vt(graph,7),graph,src,input,0))
+    assert ok(Call.n4(vt(graph,7),graph,output,endpin,0))
+    assert ok(Call.n3(vt(graph,0),graph,id(t,0x11ce0ad456a868b1,ds),t+128))
+    let ctrl=read_q(t+128)
+    defer { release(ctrl) }
+    put_d(frame+16,0x11aaff)
+    put_d(frame+16+479*2560,0x770011)
+    put_q(frame+8,Smoke.time())
+    assert ok(Call.n1(vt(ctrl,7),ctrl))
+    let _=Smoke.log(c"5. Check pixel order and stale-frame blackout")
+    let pixels=alloc(1228800)
+    defer { free(pixels) }
+    for i in 0..2 {
+        Smoke.sleep(if i==0 {200} else {600})
+        put_d(t+144,1228800)
+        assert ok(Call.n3(vt(reader,7),reader,t+144,pixels))
+        assert read_d(t+144)==1228800
+        if i==0 {
+            assert read_d(pixels)==0x770011 && read_d(pixels+479*2560)==0x11aaff
+        } else { assert read_d(pixels)==0 }
+    }
+    assert ok(Call.n1(vt(ctrl,9),ctrl))
+    let _=Smoke.log(c"PASS")
+}
+pub fn main() {
+    provide { std.Unsafe } { provide { Smoke,Memory,Call } {
+        assert Smoke.init(0,0)>=0
+        verify()
+        Smoke.done()
+    } }
+}

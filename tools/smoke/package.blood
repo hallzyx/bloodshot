@@ -1,0 +1,5 @@
+Package {
+    name: "bloodshot"
+    src: "src"
+    ffi: Ffi { symbols: ["*", "@indirect"] }
+}

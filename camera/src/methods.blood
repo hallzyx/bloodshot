@@ -1,0 +1,413 @@
+namespace bloodshot
+// Win64 COM entry points. Each vtable slot has its own ABI thunk.
+priv extern service Methods {
+    @c_symbol("bs_worker") fn worker() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_query") fn query() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_retain") fn retain() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_dispose") fn dispose() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_create") fn create() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_lock_server") fn lock_server() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_class_id") fn class_id() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_stop") fn stop() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_pause") fn pause() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_run") fn run() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_state") fn state() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_set_clock") fn set_clock() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_get_clock") fn get_clock() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_enum_pins") fn enum_pins() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_find_pin") fn find_pin() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_filter_info") fn filter_info() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_join_graph") fn join_graph() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_vendor") fn vendor() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_connect") fn connect() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_reject") fn reject() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_disconnect") fn disconnect() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_peer") fn peer() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_media") fn media() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_pin_info") fn pin_info() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_direction") fn direction() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_pin_id") fn pin_id() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_accepts") fn accepts() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_enum_types") fn enum_types() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_internal") fn internal() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_end") fn end() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_begin_flush") fn begin_flush() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_end_flush") fn end_flush() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_segment") fn segment() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_set_format") fn set_format() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_get_format") fn get_format() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_count") fn count() -> std.ffi.CFn<fn(u64,u64,u64) -> u32>;
+    @c_symbol("bs_stream_caps") fn stream_caps() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_ks_set") fn ks_set() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_ks_get") fn ks_get() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_ks_support") fn ks_support() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_flags") fn flags() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_next_item") fn next_item() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u32>;
+    @c_symbol("bs_skip") fn skip() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+    @c_symbol("bs_reset") fn reset() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("bs_duplicate") fn duplicate() -> std.ffi.CFn<fn(u64,u64) -> u32>;
+}
+priv fn init_table(p:u64,base:u64,kind:u64,table:u64) needs { Methods,std.Unsafe } {
+    put_q(p,table)
+    put_q(p+8,base)
+    put_q(p+16,kind)
+    match kind {
+        0 => { // factory
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.create().raw())
+            put_q(table+32,Methods.lock_server().raw())
+        }
+        1 => { // filter
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.class_id().raw())
+            put_q(table+32,Methods.stop().raw())
+            put_q(table+40,Methods.pause().raw())
+            put_q(table+48,Methods.run().raw())
+            put_q(table+56,Methods.state().raw())
+            put_q(table+64,Methods.set_clock().raw())
+            put_q(table+72,Methods.get_clock().raw())
+            put_q(table+80,Methods.enum_pins().raw())
+            put_q(table+88,Methods.find_pin().raw())
+            put_q(table+96,Methods.filter_info().raw())
+            put_q(table+104,Methods.join_graph().raw())
+            put_q(table+112,Methods.vendor().raw())
+        }
+        2 => { // pin
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.connect().raw())
+            put_q(table+32,Methods.reject().raw())
+            put_q(table+40,Methods.disconnect().raw())
+            put_q(table+48,Methods.peer().raw())
+            put_q(table+56,Methods.media().raw())
+            put_q(table+64,Methods.pin_info().raw())
+            put_q(table+72,Methods.direction().raw())
+            put_q(table+80,Methods.pin_id().raw())
+            put_q(table+88,Methods.accepts().raw())
+            put_q(table+96,Methods.enum_types().raw())
+            put_q(table+104,Methods.internal().raw())
+            put_q(table+112,Methods.end().raw())
+            put_q(table+120,Methods.begin_flush().raw())
+            put_q(table+128,Methods.end_flush().raw())
+            put_q(table+136,Methods.segment().raw())
+        }
+        3 => { // config
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.set_format().raw())
+            put_q(table+32,Methods.get_format().raw())
+            put_q(table+40,Methods.count().raw())
+            put_q(table+48,Methods.stream_caps().raw())
+        }
+        4 => { // ks
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.ks_set().raw())
+            put_q(table+32,Methods.ks_get().raw())
+            put_q(table+40,Methods.ks_support().raw())
+        }
+        5 => { // misc
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.flags().raw())
+        }
+        6 => { // enum_pins
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.next_item().raw())
+            put_q(table+32,Methods.skip().raw())
+            put_q(table+40,Methods.reset().raw())
+            put_q(table+48,Methods.duplicate().raw())
+        }
+        7 => { // enum_types
+            put_q(table+0,Methods.query().raw())
+            put_q(table+8,Methods.retain().raw())
+            put_q(table+16,Methods.dispose().raw())
+            put_q(table+24,Methods.next_item().raw())
+            put_q(table+32,Methods.skip().raw())
+            put_q(table+40,Methods.reset().raw())
+            put_q(table+48,Methods.duplicate().raw())
+        }
+        _ => {}
+    }
+}
+@c_fn("bs_worker")
+pub fn bs_worker(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        deliver(p)
+    } }
+}
+@c_fn("bs_query")
+pub fn bs_query(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(1,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_retain")
+pub fn bs_retain(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(2,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_dispose")
+pub fn bs_dispose(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(3,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_create")
+pub fn bs_create(p:u64,a:u64,b:u64,c:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(4,p,a,b,c,0,0,0,0)
+    } }
+}
+@c_fn("bs_lock_server")
+pub fn bs_lock_server(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(5,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_class_id")
+pub fn bs_class_id(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(6,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_stop")
+pub fn bs_stop(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(7,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_pause")
+pub fn bs_pause(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(8,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_run")
+pub fn bs_run(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(9,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_state")
+pub fn bs_state(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(10,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_set_clock")
+pub fn bs_set_clock(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(11,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_get_clock")
+pub fn bs_get_clock(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(12,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_enum_pins")
+pub fn bs_enum_pins(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(13,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_find_pin")
+pub fn bs_find_pin(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(14,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_filter_info")
+pub fn bs_filter_info(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(15,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_join_graph")
+pub fn bs_join_graph(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(16,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_vendor")
+pub fn bs_vendor(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(17,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_connect")
+pub fn bs_connect(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(18,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_reject")
+pub fn bs_reject(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(19,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_disconnect")
+pub fn bs_disconnect(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(20,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_peer")
+pub fn bs_peer(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(21,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_media")
+pub fn bs_media(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(22,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_pin_info")
+pub fn bs_pin_info(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(23,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_direction")
+pub fn bs_direction(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(24,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_pin_id")
+pub fn bs_pin_id(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(25,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_accepts")
+pub fn bs_accepts(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(26,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_enum_types")
+pub fn bs_enum_types(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(27,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_internal")
+pub fn bs_internal(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(28,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_end")
+pub fn bs_end(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(29,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_begin_flush")
+pub fn bs_begin_flush(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(30,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_end_flush")
+pub fn bs_end_flush(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(31,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_segment")
+pub fn bs_segment(p:u64,a:u64,b:u64,c:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(32,p,a,b,c,0,0,0,0)
+    } }
+}
+@c_fn("bs_set_format")
+pub fn bs_set_format(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(33,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_get_format")
+pub fn bs_get_format(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(34,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_count")
+pub fn bs_count(p:u64,a:u64,b:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(35,p,a,b,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_stream_caps")
+pub fn bs_stream_caps(p:u64,a:u64,b:u64,c:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(36,p,a,b,c,0,0,0,0)
+    } }
+}
+@c_fn("bs_ks_set")
+pub fn bs_ks_set(p:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(37,p,a,b,c,d,e,f,0)
+    } }
+}
+@c_fn("bs_ks_get")
+pub fn bs_ks_get(p:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(38,p,a,b,c,d,e,f,g)
+    } }
+}
+@c_fn("bs_ks_support")
+pub fn bs_ks_support(p:u64,a:u64,b:u64,c:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(39,p,a,b,c,0,0,0,0)
+    } }
+}
+@c_fn("bs_flags")
+pub fn bs_flags(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(40,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_next_item")
+pub fn bs_next_item(p:u64,a:u64,b:u64,c:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(41,p,a,b,c,0,0,0,0)
+    } }
+}
+@c_fn("bs_skip")
+pub fn bs_skip(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(42,p,a,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_reset")
+pub fn bs_reset(p:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(43,p,0,0,0,0,0,0,0)
+    } }
+}
+@c_fn("bs_duplicate")
+pub fn bs_duplicate(p:u64,a:u64) -> u32 {
+    provide { std.Unsafe } { provide { Memory,Call,Methods,Native } {
+        dispatch(44,p,a,0,0,0,0,0,0)
+    } }
+}
+
