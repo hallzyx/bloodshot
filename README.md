@@ -75,7 +75,7 @@ El punto sigue la punta del **índice**. Si la palma sale del encuadre, Bloodsho
 
 ## Actualizaciones y desinstalación
 
-Cierra Bloodshot y las aplicaciones que usan la cámara antes de actualizar o desinstalar. La versión aparece en el título de la ventana y en **Aplicaciones y características** de Windows. Para actualizar, abre manualmente el instalador de la nueva versión. Conserva la ubicación y el registro de la cámara. El instalador bloquea el cambio a versiones anteriores.
+Cierra Bloodshot y las aplicaciones que usan la cámara antes de actualizar o desinstalar. La versión aparece en el título de la ventana y en **Aplicaciones y características** de Windows. Al abrir el instalador, verás **Instalar** si es la primera vez, **Actualizar** si hay una versión anterior en la carpeta de destino o **Reinstalar** si ya tienes la misma. Al actualizar, el asistente muestra la versión actual y la nueva. Se conservan la ubicación, tus ajustes y el registro de la cámara. El instalador bloquea el cambio a versiones anteriores.
 
 Para desinstalar, entra en **Configuración → Aplicaciones → Aplicaciones y características**, selecciona Bloodshot y pulsa **Desinstalar**. Se elimina el registro de la cámara si apunta a la DLL de esta instalación.
 

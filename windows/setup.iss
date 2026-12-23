@@ -46,8 +46,10 @@ OutputBaseFilename=Bloodshot-Setup-{#AppVer}-x64
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Messages]
-WelcomeLabel1=Instalar [name/ver] de ARROZ TEK
-WelcomeLabel2=Bloodshot te permite dibujar con la mano sobre tu cámara. El vídeo se procesa en tu equipo.%n%nCierra Bloodshot y las aplicaciones de videollamada antes de continuar. El asistente instalará la aplicación solo para tu usuario.%n%nLa cámara empieza apagada. Para usarla en una reunión, pulsa «Registrar cámara virtual» en Bloodshot.
+WelcomeLabel1=Instalar [name/ver]
+WelcomeLabel2=Bloodshot es una aplicación de ARROZ TEK para dibujar con la mano sobre el vídeo de tu cámara. El procesamiento se realiza en tu equipo.%n%nCierra Bloodshot y las aplicaciones de videollamada antes de continuar. El asistente instalará la aplicación solo para tu usuario.%n%nLa cámara empieza apagada. Para usarla en una reunión, pulsa «Registrar cámara virtual» en Bloodshot.
+ClickNext=Pulsa Siguiente para continuar.
+SelectTasksLabel2=Elige los accesos directos que quieres crear y pulsa Siguiente.
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos"; Flags: unchecked
@@ -103,6 +105,94 @@ begin
     exit;
   end;
   Result := True;
+end;
+
+var
+  ActionName: String;
+  VersionSummary: String;
+  IsUpgrade: Boolean;
+
+function DisplayVersion(Version: Int64): String;
+var
+  Major, Minor, Patch, Build: Word;
+begin
+  UnpackVersionComponents(Version, Major, Minor, Patch, Build);
+  Result := Format('%d.%d.%d', [Major, Minor, Patch]);
+  if Build <> 0 then
+    Result := Result + '.' + IntToStr(Build);
+end;
+
+procedure InitializeWizard();
+var
+  Installed, Incoming: Int64;
+  Comparison: Integer;
+begin
+  { Use the resolved target, including a previous custom installation path.
+    Keep the original version for the final page after the EXE is replaced. }
+  if not StrToVersion('{#AppVer}.0', Incoming) or
+     not GetPackedVersion(AddBackslash(WizardDirValue) + 'Bloodshot.exe', Installed) then
+    exit;
+  Comparison := ComparePackedVersion(Installed, Incoming);
+  if Comparison > 0 then begin
+    WizardForm.Caption := 'Bloodshot';
+    WizardForm.WelcomeLabel1.Caption := 'Ya tienes una versión más reciente';
+    WizardForm.WelcomeLabel2.Caption :=
+      'Tienes Bloodshot ' + DisplayVersion(Installed) + '. Este instalador corresponde a la versión {#AppVer}.' +
+      (#13#10#13#10) + 'Se conservará tu versión actual. Pulsa Cancelar para salir.';
+    exit;
+  end;
+
+  IsUpgrade := Comparison < 0;
+  if IsUpgrade then begin
+    ActionName := 'Actualizar';
+    VersionSummary := 'Bloodshot se actualizará de la versión ' +
+      DisplayVersion(Installed) + ' a la {#AppVer}.';
+  end else begin
+    ActionName := 'Reinstalar';
+    VersionSummary := 'Ya tienes Bloodshot {#AppVer}. Puedes reinstalar esta misma versión.';
+  end;
+  Log(ActionName + ' Bloodshot ' + DisplayVersion(Installed) + ' -> {#AppVer}');
+  WizardForm.Caption := ActionName + ' Bloodshot';
+  WizardForm.WelcomeLabel1.Caption := ActionName + ' Bloodshot';
+  WizardForm.WelcomeLabel2.Caption := VersionSummary + #13#10#13#10 +
+    'Se conservarán tus ajustes y la configuración de la cámara virtual.' + #13#10#13#10 +
+    'Cierra Bloodshot y las aplicaciones de videollamada antes de continuar.' + #13#10#13#10 +
+    SetupMessage(msgClickNext);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if ActionName = '' then exit;
+  { Inno Setup resets the navigation buttons whenever a page is entered. }
+  case CurPageID of
+    wpReady: begin
+      WizardForm.PageNameLabel.Caption := ActionName + ' Bloodshot';
+      WizardForm.PageDescriptionLabel.Caption := VersionSummary;
+      WizardForm.ReadyLabel.Caption := 'Pulsa ' + ActionName + ' para continuar o Atrás para revisar las opciones.';
+      WizardForm.NextButton.Caption := '&' + ActionName;
+    end;
+    wpPreparing: begin
+      WizardForm.PageNameLabel.Caption := 'Preparando los cambios';
+      WizardForm.PageDescriptionLabel.Caption := VersionSummary;
+    end;
+    wpInstalling: begin
+      if IsUpgrade then
+        WizardForm.PageNameLabel.Caption := 'Actualizando Bloodshot'
+      else
+        WizardForm.PageNameLabel.Caption := 'Reinstalando Bloodshot';
+      WizardForm.PageDescriptionLabel.Caption := 'Espera mientras se copian los archivos de Bloodshot {#AppVer}.';
+    end;
+    wpFinished: begin
+      if IsUpgrade then
+        WizardForm.FinishedHeadingLabel.Caption := 'Bloodshot actualizado'
+      else
+        WizardForm.FinishedHeadingLabel.Caption := 'Bloodshot reinstalado';
+      { Keep the system restart instructions when files were in use. }
+      if not WizardForm.YesRadio.Visible then
+        WizardForm.FinishedLabel.Caption := 'Bloodshot {#AppVer} está listo para usar.' +
+          (#13#10#13#10) + 'Pulsa Finalizar para cerrar el asistente.';
+    end;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
