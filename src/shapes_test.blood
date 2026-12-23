@@ -147,3 +147,32 @@ test "a mixed-color line and a circle that would run off screen keep the origina
     tick(mut s,.Hover,pt(12.0,297.0),s.last+33)
     assert !can_restore(s)
 }
+test "a short arc fits near a border and only a small overshoot is shifted inside" {
+    let s=new_board()
+    s.active=true
+    arc(mut s,0.65)
+    assert s.shape==.Circle && can_restore(s)
+    for j in 0..41u64 {
+        let a=4.45*(j.to_f32()/40.0-0.5)
+        tick(mut s,.Ink,pt(76.0+83.0*a.cos(),305.0+83.0*a.sin()),s.last+33)
+    }
+    tick(mut s,.Free,Point{},s.last+33)
+    assert can_restore(s) && s.shape==.Circle
+    for l in s.lines { assert inside(l.a) && inside(l.b) }
+}
+test "a wing-first arrow and an asymmetric double wing snap in the intended direction" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(175.0,128.0),pt(225.0,155.0),pt(51.0,155.0)])
+    assert can_restore(s) && s.shape==.Arrow && s.lines[0].b.x>219.0
+    sketch(mut s,[pt(81.0,208.0),pt(265.0,203.0),pt(207.0,140.0),pt(272.0,212.0),pt(204.0,268.0)])
+    assert can_restore(s) && s.shape==.Arrow
+}
+test "an uneven rectangle and an open triangle tolerate imprecise closure" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(120.0,100.0),pt(290.0,81.0),pt(298.0,237.0),pt(126.0,224.0),pt(118.0,118.0)])
+    assert can_restore(s) && s.shape==.Box
+    sketch(mut s,[pt(198.0,68.0),pt(95.0,239.0),pt(297.0,245.0),pt(240.0,138.0)])
+    assert can_restore(s) && s.shape==.Triangle
+}
