@@ -1,5 +1,7 @@
 # Bloodshot
 
+Un proyecto de [ARROZ TEK](https://github.com/Arroztek) · [Code signing policy](docs/code-signing.md)
+
 Dibuja sobre tu propia cámara con una mano. Bloodshot combina vídeo y trazos localmente y entrega la imagen a clientes de videollamada mediante un filtro de captura DirectShow. No requiere OBS, extensiones ni compartir pantalla.
 
 **Prototipo experimental para Windows 10 x64.** Se ha compilado para Windows y probado con Wine 10 en Linux. Quedan pendientes la captura con una webcam física en Windows 10 y la verificación en cada cliente de videollamadas. La salida inicial es RGB32 de 640 × 480 a 30 Hz nominales. La captura se recorta al centro con relación 4:3. Esta versión sigue una mano a la vez.
@@ -8,7 +10,7 @@ Dibuja sobre tu propia cámara con una mano. Bloodshot combina vídeo y trazos l
 
 ## Instalación y primera prueba
 
-Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x86-64-v3 (AVX2) y las bibliotecas de [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Los ejecutables experimentales están sin firmar. El instalador ofrece abrir la descarga oficial de Microsoft si faltan las bibliotecas.
+Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x86-64-v3 (AVX2) y las bibliotecas de [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). Las compilaciones locales son experimentales y carecen de firma. Comprueba el estado de cada versión en sus notas. El instalador ofrece abrir la descarga oficial de Microsoft si faltan las bibliotecas.
 
 1. Ejecuta `Bloodshot-Setup-<versión>-x64.exe` y sigue el asistente. Instala la aplicación para tu usuario, en `%LOCALAPPDATA%\Programs\Bloodshot`. Si usabas una copia portátil, pulsa primero **Quitar cámara virtual** en esa copia si está registrada y ciérrala.
 2. Abre **Bloodshot** desde Inicio. La webcam empieza apagada. Haz clic en **Probar con ratón**, arrastra para dibujar y selecciona **Salir de prueba** para volver. Si has compilado la versión portátil, extrae el ZIP en una carpeta permanente y ejecuta **Bloodshot.exe**.
@@ -123,11 +125,11 @@ Para modificar la interacción, empieza por `src/ink.blood`. El reconocimiento g
 1. Cambia `version` en `package.blood` siguiendo el formato numérico `mayor.menor.parche`. Añade las notas en `docs/releases/<versión>.md`. La aplicación y la DLL incorporan esa versión al compilar.
 2. Ejecuta `bash tools/build.sh`. Para generar el instalador desde Linux, instala [Inno Setup 7.1.1 x64](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) en Wine con la unidad Z predeterminada. Define `ISCC` si la ruta en Windows difiere de `C:\Inno\ISCC.exe`. Ejecuta `bash tools/installer.sh`. Comprueba el EXE y su archivo SHA-256 en `build/`.
 3. Prueba una instalación nueva, abre la aplicación, registra la cámara y reinstala sobre la misma carpeta. Verifica que solo aparezca una entrada en Aplicaciones, que se conserve la cámara y que el desinstalador quite los accesos y el registro. Verifica también la captura con una webcam y un cliente real antes de publicar.
-4. Tras subir los cambios a main, ejecuta `bash tools/draft.sh` con GitHub CLI autenticada. El script adjunta ambos archivos a un borrador de GitHub Releases. Solo las personas con acceso de escritura al repositorio pueden verlo. Publicar la versión es un paso manual independiente.
+4. Tras subir los cambios a main, ejecuta `bash tools/draft.sh` con GitHub CLI autenticada. El script reserva un borrador vacío en GitHub Releases para la versión de ese commit. No adjunta ejecutables locales.
 
 ### Compilar en GitHub Actions
 
-Si el borrador ya existe y está vacío, abre **Actions → Build assets for an existing draft → Run workflow** en main e indica la versión numérica sin la v inicial. El destino del borrador debe ser el SHA completo de un commit de main. El flujo comprueba ese destino, compila desde el commit indicado, ejecuta las pruebas y adjunta al borrador el instalador y su SHA-256. No publica la versión ni reemplaza adjuntos existentes. El registro del trabajo es público en un repositorio público.
+En **Actions → Validate or sign a Windows draft → Run workflow** elige main e indica la versión sin la v inicial. Por defecto el flujo compila y prueba sin cargar binarios. Para firmar, sigue la [Code signing policy](docs/code-signing.md). El borrador debe apuntar al SHA completo del mismo commit. El flujo de firma requiere configuración y aprobación de SignPath, comprueba el instalador y adjunta el EXE y el SHA-256 al borrador. No publica la versión ni reemplaza adjuntos.
 
 Cada compilación puede tener un hash diferente. Comprueba siempre la descarga con el archivo SHA-256 de la misma compilación.
 

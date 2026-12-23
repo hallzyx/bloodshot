@@ -61,6 +61,7 @@ Source: "..\dist\handpose_estimation_mediapipe.onnx"; DestDir: "{app}"; Flags: i
 Source: "..\dist\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion
 Source: "..\dist\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\docs\studio.png"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\dist\docs\code-signing.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Bloodshot"; Filename: "{app}\Bloodshot.exe"; WorkingDir: "{app}"
