@@ -1,5 +1,7 @@
 namespace bloodshot
 priv extern service Shell {
+    fn caption(inst:u64,id:u32,buffer:u64,n:i32) -> i32 = "LoadStringA";
+    fn title(win:u64,s:u64) -> i32 = "SetWindowTextA";
     fn module(path:u64) -> u64 = "GetModuleHandleA";
     fn icon(inst:u64,id:u64) -> u64 = "LoadIconA";
     fn arrow(inst:u64,id:u64) -> u64 = "LoadCursorA";
@@ -62,7 +64,13 @@ priv fn open_studio(ww:i32,wh:i32) -> u64 needs { Shell,Win,std.Unsafe,Memory } 
     put_q(wc+40,Shell.arrow(0,32512))
     put_q(wc+64,name.as_ptr())
     if Shell.class_rec(wc)==0 { return 0 }
-    Win.window(0,name,c"Bloodshot  /  Estudio gestual",0x10ca0000,25,30,ww,wh,0,0,inst,0)
+    let win=Win.window(0,name,c"Bloodshot  /  Estudio gestual",0x10ca0000,25,30,ww,wh,0,0,inst,0)
+    let title=alloc(128)
+    defer { free(title) }
+    if win!=0 && Shell.caption(inst,102,title,128)>0 {
+        let _=Shell.title(win,title)
+    }
+    win
 }
 priv fn tray(win:u64,p:u64,op:u32,live:bool,demo:bool) needs { Shell,std.Unsafe } {
     put_d(p,976)

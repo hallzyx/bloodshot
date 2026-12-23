@@ -1,1 +1,33 @@
 101 ICON "windows/bloodshot.ico"
+STRINGTABLE
+BEGIN
+  102 "Bloodshot  /  Estudio gestual  /  v@VERSION@"
+END
+
+1 VERSIONINFO
+FILEVERSION @NUMERIC@,0
+PRODUCTVERSION @NUMERIC@,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x2L
+FILEOS 0x40004L
+FILETYPE @TYPE@
+FILESUBTYPE 0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "hallzyx"
+      VALUE "FileDescription", "@DESC@"
+      VALUE "FileVersion", "@VERSION@.0"
+      VALUE "InternalName", "@FILE@"
+      VALUE "OriginalFilename", "@FILE@"
+      VALUE "ProductName", "Bloodshot"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
