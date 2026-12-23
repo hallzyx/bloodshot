@@ -13,16 +13,38 @@ Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x8
 1. Ejecuta `Bloodshot-Setup-<versión>-x64.exe` y sigue el asistente. Instala la aplicación para tu usuario, en `%LOCALAPPDATA%\Programs\Bloodshot`. Si usabas una copia portátil, pulsa primero **Quitar cámara virtual** en esa copia si está registrada y ciérrala.
 2. Abre **Bloodshot** desde Inicio. La webcam empieza apagada. Haz clic en **Probar con ratón**, arrastra para dibujar y selecciona **Salir de prueba** para volver. Si has compilado la versión portátil, extrae el ZIP en una carpeta permanente y ejecuta **Bloodshot.exe**.
 3. Para usar tu mano, pulsa **Encender cámara** y permite el acceso a la webcam en Windows. Prueba con el dorso o la palma hacia la cámara, a buena distancia y con toda la mano en el encuadre.
-4. Mantén una **V** con índice y medio durante aproximadamente un segundo. Con el dibujo activo, extiende el índice y el pulgar formando una **L**, con los demás dedos recogidos. Dibuja el círculo, recoge el pulgar, mueve la mano y vuelve a formar la L para dibujar una flecha. Repite la V para pausar. La palma abierta durante 1,5 segundos borra el dibujo mientras esté activo.
+4. Mantén una **V** con índice y medio durante aproximadamente un segundo para activar o pausar. El alcance automático se ajusta con la mano completa a la vista. Al activar, deja solo el índice extendido para dibujar y dóblalo para terminar. La palma abierta durante 1,5 segundos borra el dibujo mientras esté activo.
+
+## Cómo dibujar
+
+Elige el gesto en el panel de **Dibujo** o pulsa **G**. El cambio se guarda para el siguiente inicio. La aplicación siempre arranca con la cámara apagada.
+
+| Gesto | Trazar | Terminar |
+| --- | --- | --- |
+| Índice (inicial) | Extiende el índice con los otros tres dedos recogidos. El pulgar puede estar en cualquier posición. | Dobla el índice. |
+| L clásica | Extiende el índice y abre el pulgar en L. | Recoge el pulgar y deja el índice extendido para apuntar. |
+| Espacio | Apunta con el índice y mantén pulsada la barra espaciadora con la ventana activa. | Suelta la tecla o cambia de ventana. |
+
+Para hablar con las manos libres, pausa con la V o pulsa **D**. En la pizarra el ratón controla el trazo independientemente del gesto seleccionado.
+
+## Llegar a las esquinas
+
+**Auto** empieza activo en cada cámara. Muestra la mano completa con el índice arriba o en V. Bloodshot usa ocho muestras estables de la distancia entre el índice y la muñeca y del ancho de la palma para calcular una zona de movimiento. La parte inferior queda libre para tu puño. El cursor se separa de la punta del dedo y una misma escala en ambos ejes mantiene las proporciones. Una vez calculada la zona, queda fija mientras el dibujo está activo. Si cambias la distancia a la cámara, pausa el dibujo y vuelve a mostrar la mano.
+
+- **A** alterna entre automático y natural. En el alcance natural el punto coincide con tu dedo. Desde un área manual, **A** vuelve al automático.
+- **K** inicia la calibración manual. Recorre un rectángulo cómodo con el índice, manteniendo la mano visible. La guía es local y se suspende la tinta. Cuando esté verde, pulsa **K** para aplicar. Se aprovecha un área 4:3 dentro del rectángulo. Prueba un movimiento pequeño hacia las cuatro esquinas antes de empezar.
+- **Esc** cancela la medición y recupera el ajuste anterior. **Quitar** o **K** con un área manual aplicada vuelve al alcance natural.
+
+El registro de Windows guarda el gesto y el área por número de cámara y orientación del espejo en `HKCU\Software\Bloodshot\Studio`. No se guardan imágenes. Si Windows reordena tus cámaras, comprueba el alcance. El desinstalador elimina estos ajustes.
 
 ## Figuras automáticas (Smart Shapes)
 
-En **Reunión** y **Pitch** el ajuste empieza activado. Dibuja de una pasada y recoge el pulgar manteniendo el índice extendido, o suelta el botón del ratón en la pizarra. Verás la tinta libre durante el movimiento. Si Bloodshot reconoce la figura al terminar, la ajusta y muestra su nombre en el panel local. La cámara virtual recibe el dibujo sin los controles.
+En **Reunión** y **Pitch** el ajuste empieza activado. Dibuja de una pasada y termina con el gesto elegido o suelta el botón del ratón en la pizarra. Verás la tinta libre durante el movimiento. Si Bloodshot reconoce la figura al terminar, la ajusta y muestra su nombre en el panel local. La cámara virtual recibe el dibujo sin los controles.
 
 | Figura | Movimiento |
 | --- | --- |
-| Círculo | Traza unas tres cuartas partes de una vuelta en cualquier sentido. Deja espacio para que el círculo completo quepa en pantalla. |
-| Flecha | Haz una línea y vuelve un poco en diagonal desde la punta, sin levantar el lápiz. Bloodshot completa el otro lado. |
+| Círculo | Traza unos dos tercios de una vuelta en cualquier sentido. Deja espacio para que el círculo completo quepa en pantalla. |
+| Flecha | Haz una línea y vuelve un poco en diagonal desde la punta, sin levantar el lápiz. También puedes empezar por un lado de la punta y volver por el cuerpo. |
 | Línea | Une dos puntos con un trazo aproximadamente recto. |
 | Rectángulo | Dibuja cuatro lados y termina cerca del inicio. Puede estar inclinado. |
 | Triángulo | Marca tres esquinas y vuelve cerca del punto inicial. |
@@ -34,20 +56,11 @@ El ajuste usa geometría local y puede confundir una letra con una figura. Para 
 
 ## Si desaparece el punto al bajar la mano
 
-El punto sigue la punta del **índice**. Extiende el pulgar en L para trazar y recógelo para detenerte. El suavizado se adapta al movimiento. Si aparece una segunda mano, Bloodshot usa la posición de la palma y la estimación de mano izquierda o derecha para priorizar la que ya seguía. Para cambiar de mano, retira la primera y espera un momento.
+El punto sigue la punta del **índice**. Si la palma sale del encuadre, Bloodshot intenta seguir el índice visualmente durante un máximo de 600 ms. El punto con centro oscuro indica recuperación.
 
-El centro oscuro del punto y el mensaje **Recuperando índice** indican que la tinta está en espera.
-
-- Si el modelo pierde la palma pero puede seguir la punta mediante la imagen, el punto se mueve hasta 600 ms. Solo se recupera el recorrido si la L vuelve cerca del punto dentro de ese plazo. Si el pulgar reaparece recogido, se descarta el recorrido pendiente.
-- Sin una referencia visual fiable, el punto espera quieto hasta 120 ms. Una lectura breve de palma abierta o V durante el trazo admite hasta 180 ms para recuperar la L. La reconexión exige una distancia máxima de 70 píxeles en la imagen de salida.
-- Si el pulgar queda fuera de la imagen, la aplicación no puede saber si lo recogiste y volviste a extender durante la interrupción. Para separar trazos con seguridad, recoge el pulgar mientras aún sea visible.
-
-Cuando la palma sale de la imagen puede perderse el seguimiento aunque el índice siga visible. Para llegar a la parte inferior con menos recorrido, prueba lo siguiente.
-
-1. Con la cámara encendida, pulsa **Calibrar alcance** o **K**. Puedes hacerlo con el dibujo en pausa.
-2. Extiende el índice y recorre un círculo cómodo en el aire, manteniendo la palma visible. El recuadro muestra el área medida. Si sigue rojo, amplía un poco el movimiento en ambos ejes. Durante este paso no se añade tinta y la guía solo aparece en tu ventana.
-3. Al completar la vuelta, con el recuadro verde, pulsa **Usar área** o **K**. Activa el dibujo con una V si estaba en pausa. Ahora el punto se separa del dedo para ampliar el recorrido hasta 2,5 veces con la misma escala horizontal y vertical.
-4. **Esc** cancela la medición. Una vez aplicada, **Alcance natural** o **K** vuelve a situar el punto en el dedo. El ajuste se reinicia al cambiar de fuente, apagar la cámara, invertir el espejo o salir.
+- Con **Índice** y **L clásica** se guarda el recorrido provisional en memoria. Solo se incorpora al dibujo si vuelve a detectarse el gesto de trazo cerca del punto a tiempo. Con **Espacio** la tecla confirma que quieres seguir dibujando mientras la coincidencia visual sea fiable. Una coincidencia visual por sí sola nunca empieza un trazo.
+- Sin una referencia visual fiable, el punto espera quieto hasta 120 ms. Una lectura breve de palma abierta o V admite hasta 180 ms. Un salto grande inicia otro trazo.
+- Si salen de la imagen la muñeca, los nudillos o la punta, el seguimiento aún puede fallar. Usa **Auto** o calibra con **K** para mantener la mano en el encuadre. Con **L clásica**, recoge el pulgar mientras todavía sea visible para separar trazos.
 
 ## Probar en una reunión
 
@@ -71,19 +84,19 @@ La ventana permite elegir modo, color y grosor. El botón **Guía de gestos** es
 | Entrada | Acción |
 | --- | --- |
 | H / R | Mostrar la guía de gestos / gestionar la cámara virtual |
-| K | Calibrar alcance, aplicar el área o volver al alcance natural |
+| G | Cambiar entre Índice, L clásica y Espacio |
+| A / K | Alternar alcance automático y natural / calibrar manualmente |
 | C / N | Encender o apagar la webcam / pasar a la siguiente disponible |
 | S / U | Alternar figuras automáticas / recuperar el último trazo original |
 | P | Entrar o salir de la pizarra de prueba con ratón |
 | V sostenida / D | Activar o pausar los gestos |
-| Índice solo / índice y pulgar en L | Apuntar / trazar |
 | Palma sostenida / X | Borrar todo |
 | Z / T / + y − | Deshacer / rotar entre cuatro colores / ajustar grosor |
 | 1 · Reunión | Tinta persistente |
 | 2 · Pitch | Cada segmento desaparece a los 3,5 segundos |
 | 3 · Láser | Puntero sin tinta |
 | M | Invertir la imagen que se envía, incluido el vídeo de la cámara |
-| Esc | Salir |
+| Esc | Cancelar la calibración o salir |
 
 Los atajos funcionan con la ventana enfocada. Cambiar de fuente, perfil o espejo limpia los trazos. El modo espejo empieza activo. Las vistas previas de algunos clientes también se reflejan. Ajusta el modo con ayuda de quien recibe la imagen. El historial conserva hasta 12 000 segmentos.
 
@@ -101,7 +114,7 @@ bash tools/build.sh
 bash tools/benchmark.sh
 ```
 
-El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra y compara la búsqueda global de palma con el seguimiento en tres recorridos circulares. Para ello desplaza una foto de un índice extendido de MediaPipe y cuenta las localizaciones a menos de 20 píxeles de la referencia. Se informa por separado de las detecciones del modelo con confianza mínima de 0,76, las coincidencias visuales de la punta y la posición final del cursor. Se comprueba que el índice sin L no dibuje. Una segunda pizarra simula mantener la L para verificar la continuidad del trazo con esas coordenadas. Esta prueba no reproduce todos los cambios de orientación, iluminación o gesto de una persona en directo.
+El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra y compara la búsqueda global de palma con el seguimiento en tres recorridos circulares. Para ello desplaza una foto de un índice extendido de MediaPipe y cuenta las localizaciones a menos de 20 píxeles de la referencia. Se informa por separado de las detecciones del modelo con confianza mínima de 0,76, las coincidencias visuales de la punta y la posición final del cursor. Se comprueba que el índice sin L no dibuje. Una segunda pizarra simula mantener la L para verificar la continuidad del trazo con esas coordenadas. Otra prueba mueve esa foto por cuatro círculos de 48 fotogramas en las esquinas con el modo Índice y el alcance automático. La señal de fin de trazo se simula. Esta prueba no reproduce todos los cambios de orientación, iluminación o gesto de una persona en directo.
 
 Para modificar la interacción, empieza por `src/ink.blood`. El reconocimiento geométrico está en `src/shapes.blood` y sus pruebas en `src/shapes_test.blood`. Los umbrales de dedos se expresan en función del tamaño de la palma. `src/vision.blood` transforma las coordenadas y ejecuta los modelos. `src/tip.blood` busca la punta en la imagen cuando se pierde la palma. `src/studio.blood` controla la captura y la salida. `camera/src` implementa DirectShow y `tools/smoke` actúa como cliente de prueba.
 
