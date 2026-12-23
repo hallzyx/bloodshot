@@ -17,7 +17,13 @@ Necesitas Windows 10 x64 versión 2004 o posterior, Media Foundation, una CPU x8
 
 ## Si desaparece el punto al bajar la mano
 
-El punto sigue la punta del **índice**. El pulgar levantado en L permite trazar. Si la mano deja de detectarse, el centro del punto se oscurece y se queda quieto hasta 120 ms. El dibujo solo se une si vuelve una L a menos de 71 píxeles del último punto. Si la pausa es mayor o el desplazamiento es grande, se inicia otro trazo. La barra superior indica si se busca la mano, se recupera el índice o se reconoce el gesto.
+El punto sigue la punta del **índice**. Extiende el pulgar en L para trazar y recógelo para detenerte. El suavizado se adapta al movimiento. Si aparece una segunda mano, Bloodshot usa la posición de la palma y la estimación de mano izquierda o derecha para priorizar la que ya seguía. Para cambiar de mano, retira la primera y espera un momento.
+
+El centro oscuro del punto y el mensaje **Recuperando índice** indican que la tinta está en espera.
+
+- Si el modelo pierde la palma pero puede seguir la punta mediante la imagen, el punto se mueve hasta 600 ms. Solo se recupera el recorrido si la L vuelve cerca del punto dentro de ese plazo. Si el pulgar reaparece recogido, se descarta el recorrido pendiente.
+- Sin una referencia visual fiable, el punto espera quieto hasta 120 ms. Una lectura breve de palma abierta o V durante el trazo admite hasta 180 ms para recuperar la L. La reconexión exige una distancia máxima de 70 píxeles en la imagen de salida.
+- Si el pulgar queda fuera de la imagen, la aplicación no puede saber si lo recogiste y volviste a extender durante la interrupción. Para separar trazos con seguridad, recoge el pulgar mientras aún sea visible.
 
 Cuando la palma sale de la imagen puede perderse el seguimiento aunque el índice siga visible. Para llegar a la parte inferior con menos recorrido, prueba lo siguiente.
 
@@ -77,9 +83,9 @@ bash tools/build.sh
 bash tools/benchmark.sh
 ```
 
-El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra y compara la búsqueda global de palma con el seguimiento en tres recorridos circulares. Para ello desplaza la foto de un índice extendido de MediaPipe y cuenta los fotogramas en los que el índice está extendido, la confianza es al menos 0,76 y la punta se localiza a menos de 20 píxeles de la referencia. La prueba no mide el gesto en L de una persona en directo.
+El primer script descarga y comprueba los modelos y ONNX Runtime mediante SHA-256, sincroniza las declaraciones compartidas de memoria, ejecuta las pruebas y genera **build/Bloodshot-win64.zip**. El segundo requiere FFmpeg y mide únicamente la detección local con una imagen fija de MediaPipe, cinco iteraciones de calentamiento y cien mediciones. Comprueba también una imagen negra y compara la búsqueda global de palma con el seguimiento en tres recorridos circulares. Para ello desplaza una foto de un índice extendido de MediaPipe y cuenta las localizaciones a menos de 20 píxeles de la referencia. Se informa por separado de las detecciones del modelo con confianza mínima de 0,76, las coincidencias visuales de la punta y la posición final del cursor. Se comprueba que el índice sin L no dibuje. Una segunda pizarra simula mantener la L para verificar la continuidad del trazo con esas coordenadas. Esta prueba no reproduce todos los cambios de orientación, iluminación o gesto de una persona en directo.
 
-Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de dedos se expresan en función del tamaño de la palma. `src/vision.blood` transforma las coordenadas y ejecuta los modelos. `src/studio.blood` controla la captura y la salida. `camera/src` implementa DirectShow y `tools/smoke` actúa como cliente de prueba.
+Para modificar la interacción, empieza por `src/ink.blood`. Los umbrales de dedos se expresan en función del tamaño de la palma. `src/vision.blood` transforma las coordenadas y ejecuta los modelos. `src/tip.blood` busca la punta en la imagen cuando se pierde la palma. `src/studio.blood` controla la captura y la salida. `camera/src` implementa DirectShow y `tools/smoke` actúa como cliente de prueba.
 
 ## Preparar otra versión
 
