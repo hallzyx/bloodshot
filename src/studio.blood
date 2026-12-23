@@ -11,7 +11,8 @@ priv extern service Win {
     fn sleep(ms:u32) = "Sleep";
     fn time() -> u64 = "GetTickCount64";
     fn dib(dc:u64,x:i32,y:i32,w:i32,h:i32,sx:i32,sy:i32,sw:i32,sh:i32,bits:u64,info:u64,usage:u32,op:u32) -> i32 = "StretchDIBits";
-    fn alert(hw:u64,t:std.ffi.CStr,ttl:std.ffi.CStr,f:u32) -> i32 = "MessageBoxA";
+    fn box(hw:u64,t:u64,ttl:u64,f:u32) -> i32 = "MessageBoxW";
+    fn wait() -> i32 = "WaitMessage";
     fn fg(dc:u64,color:u32) -> u32 = "SetTextColor";
     fn create(file:u64,attr:u64,flags:u32,hi:u32,lo:u32,name:std.ffi.CStr) -> u64 = "CreateFileMappingA";
     fn view(h:u64,access:u32,hi:u32,lo:u32,n:u64) -> u64 = "MapViewOfFile";
@@ -27,10 +28,10 @@ priv fn publish(shared:u64,p:u64,now:u64) needs { Memory,std.Unsafe } {
     put_q(shared+8,now)
     put_q(shared,gen+2)
 }
-priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
+priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } {
     let map=Win.create(std.u64.MAX,0,4,0,1228816,c"Local\\BloodshotFrame_v1")
     if map==0 || Win.error()==183 {
-        let _=Win.alert(0,c"No se pudo abrir el canal. Cierra otras instancias de Bloodshot.",c"Bloodshot",48)
+        let _=alert(0,c"No se pudo abrir el canal. Cierra otras instancias de Bloodshot.",c"Bloodshot",48)
         return
     }
     defer { let _=Win.close(map) }
@@ -43,31 +44,35 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
     let info=scratch+192
     let msg=scratch+256
     let cam=scratch+320
-    wide(scratch,"palm_detection_mediapipe.onnx")
-    wide(scratch+96,"handpose_estimation_mediapipe.onnx")
-    let .Some(v)=vision(Win.ort(),scratch,scratch+96) else {
-        let _=Win.alert(0,c"No se pudieron abrir los modelos. Usa Iniciar.cmd desde la carpeta extraida.",c"Bloodshot",16)
+    let files=alloc(131072)
+    defer { free(files) }
+    let _=beside_exe(files,"palm_detection_mediapipe.onnx")
+    let _=beside_exe(files+65536,"handpose_estimation_mediapipe.onnx")
+    let .Some(v)=vision(Win.ort(),files,files+65536) else {
+        let _=alert(0,c"Faltan los modelos. Extrae todos los archivos del ZIP en una carpeta y abre Bloodshot.exe.",c"Bloodshot",16)
         return
     }
     defer { close_vision(v) }
-    let style:u32=0x10ca0100
-    zero(scratch,16)
-    put_d(scratch+8,640)
-    put_d(scratch+12,592)
+    let style:u32=0x10ca0000
+    put_d(scratch+8,960)
+    put_d(scratch+12,632)
     let _=Win.adjust(scratch,style,0)
     let ww=(read_d(scratch+8).to_i64()+4294967296-read_d(scratch).to_i64()).to_i32()
     let wh=(read_d(scratch+12).to_i64()+4294967296-read_d(scratch+4).to_i64()).to_i32()
-    let win=Win.window(0,c"STATIC",c"Bloodshot  /  Estudio gestual",style,60,40,ww,wh,0,0,0,0)
+    let win=open_studio(ww,wh)
     if win==0 { return }
+    let icon=alloc(976)
+    tray(win,icon,0,false,false)
+    defer { tray(win,icon,2,false,false)
+        free(icon) }
+    let installed=registration(0)
     put_d(info,40)
     put_d(info+4,640)
-    put_d(info+8,4294966704)
+    put_d(info+8,4294966816)
     put_w(info+12,1)
     put_w(info+14,32)
-    let buf=alloc(640*592*4)
-    defer { free(buf) }
-    for i in 0..378880u64 { put_d(buf+4*i,0x111821) }
-    let frame=buf+640*44*4
+    let frame=alloc(BYTES)
+    defer { free(frame) }
     let s=new_board()
     let _=Gdi.focus(win)
     let demo=false
@@ -77,32 +82,45 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
     let index:u64=0
     let misses:u64=0
     defer { close_cam(cam) }
+    let dirty=true
     while Win.visible(win)!=0 {
         let began=Win.time()
         while Win.msg(msg,0,0,0,1)!=0 {
             let event=read_d(msg+8)
+            if event==15 || event==5 { dirty=true }
             if event==16 || event==18 { return }
             if event==513 || (event==256 && (read_q(msg+24)&0x40000000)==0) {
+                dirty=true
                 let x=read_q(msg+24)&65535
                 let y=(read_q(msg+24)>>16)&65535
                 let key=if event==513 {hit(x,y,!live && !demo)} else {read_q(msg+16)}
-                if event==513 && demo && y>=44 && y<524 { stroke=true }
+                if event==513 && demo && x>=20 && x<660 && y>=72 && y<552 { stroke=true }
+                if key==72 {
+                    let _=alert(win,c"1. Mantén una V un segundo para activar o pausar el dibujo.\n\n2. Extiende el índice y el pulgar en L para trazar. Recoge el pulgar para moverte sin dibujar.\n\n3. Abre la palma durante 1,5 segundos para borrar.\n\nCon la cámara apagada puedes probar los controles con el ratón.",c"Guía de gestos",64)
+                }
+                if key==82 { installed=configure(win) }
+                if key>=301 && key<=304 {
+                    s.color=match key {301=>0x43f6ce,302=>0xffbd42,303=>0xff548c,_=>0xffffff}
+                }
                 if key==80 {
                     demo= !demo
                     live=false
                     close_cam(cam)
                     zero(shared,1228816)
-                    s=new_board()
+                    reset_source(mut s)
                     s.active=demo
                 }
                 if key==27 { return }
                 if key==67 || key==78 {
+                    let was_input=live || demo
                     demo=false
                     if key==78 { index+=1 }
                     let open= !live || key==78
                     close_cam(cam)
                     live=false
-                    s=new_board()
+                    let armed=s.active && !was_input
+                    reset_source(mut s)
+                    s.active=armed
                     zero(shared,1228816)
                     for i in 0..307200u64 { put_d(frame+i*4,0x111821) }
                     if open {
@@ -114,7 +132,7 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
                         }
                         if !live {
                             close_cam(cam)
-                            let _=Win.alert(win,c"No hay imagen. Revisa el permiso de camara y cierra otras aplicaciones que la usen.",c"Bloodshot",48)
+                            let _=alert(win,c"No hay imagen. Revisa el permiso de cámara y cierra otras aplicaciones que la usen.",c"Bloodshot",48)
                         }
                     }
                 }
@@ -135,6 +153,7 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
                     s.active=true
                     s.drawing=false
                 }
+                if key==67 || key==78 || key==80 { tray(win,icon,1,live,demo) }
             }
             let _=Win.dispatch(msg)
         }
@@ -154,9 +173,11 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
                     zero(shared,1228816)
                     close_cam(cam)
                     live=false
+                    dirty=true
                     misses=0
+                    tray(win,icon,1,false,false)
                     zero(frame,BYTES)
-                    let _=Win.alert(win,c"Se perdio la imagen. Pulsa C para volver a conectar.",c"Bloodshot",48)
+                    let _=alert(win,c"Se perdió la imagen. Pulsa C para volver a conectar.",c"Bloodshot",48)
                 }
             }
         }
@@ -164,22 +185,29 @@ priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
             let pos=scratch+472
             let _=Gdi.cursor(pos)
             let _=Gdi.client(win,pos)
-            if Gdi.key(1)>=0 { stroke=false }
-            let x=read_d(pos).to_f32()
-            let y=read_d(pos+4).to_f32()-44.0
+            if Gdi.key(1)>=0 || Shell.minimized(win)!=0 { stroke=false }
+            let x=read_d(pos).to_f32()-20.0
+            let y=read_d(pos+4).to_f32()-72.0
             tick(mut s,if stroke {Pose.Ink} else {Pose.Hover},pt(x,y),began)
             for i in 0..307200u64 { put_d(frame+i*4,0x101722) }
             paint(s,frame,began)
             publish(shared,frame,began)
         }
-        ui(win,buf,info,s,live,mirror,demo)
+        if (dirty || live || demo) && Shell.minimized(win)==0 {
+            ui(win,frame,info,s,live,mirror,demo,installed)
+            dirty=false
+        }
+        if !live && !demo {
+            if Win.msg(msg,0,0,0,0)==0 { let _=Win.wait() }
+            continue
+        }
         let elapsed=Win.time()-began
-        let budget:u64=if live || demo {33} else {60}
+        let budget:u64=33
         if elapsed<budget { Win.sleep((budget-elapsed).to_u32()) }
     }
 }
 pub fn main() {
-    provide { std.Unsafe } { provide { Gdi,Win,Camera,Memory,Call } {
+    provide { std.Unsafe } { provide { Registry,Shell,Gdi,Win,Camera,Memory,Call } {
         if Camera.init(0,0)<0 { return }
         defer { Camera.done() }
         if Camera.startup(0x20070,0)<0 { return }

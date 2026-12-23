@@ -60,3 +60,28 @@ test "an interrupted V does not arm, an accidental palm does not erase" {
     tick(mut s,.Free,Point{},2500)
     assert s.lines.len()==1
 }
+
+test "desktop buttons select independent tools and user-level registration" {
+    assert hit(830,34,true)==82
+    assert hit(340,405,true)==67
+    assert hit(340,405,false)==0
+    assert hit(50,592,true)==72
+    assert hit(50,592,false)==67
+    assert hit(279,596,true)==80
+    assert hit(793,407,false)==302
+    assert hit(906,480,false)==187
+    assert hit(790,245,false)==50
+    assert hit(910,576,true)==88
+    assert hit(900,112,true)==68
+}
+test "source changes preserve user tools without copying ink" {
+    let s=new_board()
+    s.active=true
+    s.color=0xff548c
+    s.radius=9
+    s.ttl=3500
+    tick(mut s,.Ink,pt(12.0,54.0),100)
+    reset_source(mut s)
+    assert s.lines.len()==0 && !s.active && !s.drawing && !s.seen
+    assert s.color==0xff548c && s.radius==9 && s.ttl==3500
+}

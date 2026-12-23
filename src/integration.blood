@@ -1,0 +1,83 @@
+namespace bloodshot
+
+// Win64 per-user DirectShow registration. Keep the actual module path in UTF-16.
+priv extern service Registry {
+    fn path(module:u64,p:u64,n:u32) -> u32 = "GetModuleFileNameW";
+    fn attrs(path:u64) -> u32 = "GetFileAttributesW";
+    fn get(root:u64,key:u64,name:u64,flags:u32,kind:u64,data:u64,n:u64) -> i32 = "RegGetValueW";
+    fn set(root:u64,key:u64,name:u64,kind:u32,data:u64,n:u32) -> i32 = "RegSetKeyValueW";
+    fn remove(root:u64,key:u64) -> i32 = "RegDeleteTreeW";
+    fn compare(first:u64,second:u64) -> i32 = "lstrcmpiW";
+    fn length(p:u64) -> i32 = "lstrlenW";
+}
+priv const USER_KEY:u64=0xffffffff80000001
+priv const CLASS_PATH:str="Software\\Classes\\CLSID\\{A5B4D501-87BD-46B2-9F0F-1BDE9F0C1985}"
+priv const SERVER_PATH:str="Software\\Classes\\CLSID\\{A5B4D501-87BD-46B2-9F0F-1BDE9F0C1985}\\InprocServer32"
+priv const INPUT_PATH:str="Software\\Classes\\CLSID\\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\\Instance\\{A5B4D501-87BD-46B2-9F0F-1BDE9F0C1985}"
+priv const SOURCE_ID:str="{A5B4D501-87BD-46B2-9F0F-1BDE9F0C1985}"
+
+priv fn beside_exe(path:u64,file:str) -> bool needs { Registry,std.Unsafe } {
+    let len=Registry.path(0,path,32768).to_u64()
+    if len==0 || len>=32768 { return false }
+    let i=len
+    while i>0 && read_w(path+2*(i-1))!=92 { i-=1 }
+    if i==0 || i+file.len()>=32768 { return false }
+    wide(path+i*2,file)
+    Registry.attrs(path)!=0xffffffff
+}
+
+// Operation 0 only checks. Operations 1 and 2 run after the user's confirmation.
+priv fn registration(op:u64) -> bool needs { Registry,std.Unsafe,Memory } {
+    let block=alloc(133120)
+    defer { free(block) }
+    let key=block+131072
+    let name=key+512
+    let value=name+128
+    let size=value+512
+    if op==2 {
+        for path in [INPUT_PATH,CLASS_PATH] {
+            wide(key,path)
+            let err=Registry.remove(USER_KEY,key)
+            if err!=0 && err!=2 && err!=3 { return false }
+        }
+        return true
+    }
+    if !beside_exe(block,"BloodshotCamera.dll") { return false }
+    for i in 0..5 {
+        wide(key,if i==0 {CLASS_PATH} else if i<3 {SERVER_PATH} else {INPUT_PATH})
+        wide(name,match i {2=>"ThreadingModel",3=>"CLSID",4=>"FriendlyName",_=>""})
+        wide(value,match i {2=>"Both",3=>SOURCE_ID,_=>"Bloodshot Camera"})
+        let data=if i==1 {block} else {value}
+        if op==1 {
+            let bytes=(Registry.length(data)+1).to_u32()*2
+            if Registry.set(USER_KEY,key,name,1,data,bytes)!=0 { return false }
+        }
+        put_d(size,65536)
+        if Registry.get(USER_KEY,key,name,2,0,block+65536,size)!=0 ||
+            Registry.compare(block+65536,data)!=0 { return false }
+    }
+    true
+}
+priv fn configure(win:u64) -> bool needs { Win,Gdi,Registry,Memory,std.Unsafe } {
+    let installed=registration(0)
+    let question=if installed {
+        c"¿Quitar Bloodshot Camera de las aplicaciones de este usuario? La vista previa local seguirá disponible."
+    } else {
+        c"¿Registrar Bloodshot Camera para este usuario de Windows? Los clientes DirectShow de 64 bits podrán recibir la imagen de Bloodshot. Conserva esta carpeta en su ubicación."
+    }
+    if alert(win,question,c"Bloodshot Camera",0x124)!=6 { return installed }
+    if registration(if installed {2} else {1}) {
+        let _=alert(win,if installed {c"Registro eliminado. Reinicia los clientes de videollamadas."} else {c"Registro verificado. Reinicia el navegador o cliente de llamadas y busca Bloodshot Camera entre las fuentes de vídeo."},c"Bloodshot Camera",64)
+    } else {
+        let _=alert(win,c"No se pudo completar el cambio. Comprueba que BloodshotCamera.dll está junto al programa y que tienes permiso para modificar el registro de tu usuario.",c"Bloodshot Camera",48)
+    }
+    registration(0)
+}
+
+priv fn alert(window:u64,text:std.ffi.CStr,title:std.ffi.CStr,flags:u32) -> i32 needs { Gdi,Memory,Win } {
+    let buf=alloc(4608)
+    defer { free(buf) }
+    let _=Gdi.utf8(65001,0,text,-1,buf,2048)
+    let _=Gdi.utf8(65001,0,title,-1,buf+4096,256)
+    Win.box(window,buf,buf+4096,flags)
+}

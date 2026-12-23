@@ -1,0 +1,76 @@
+namespace bloodshot
+priv extern service Shell {
+    fn module(path:u64) -> u64 = "GetModuleHandleA";
+    fn icon(inst:u64,id:u64) -> u64 = "LoadIconA";
+    fn arrow(inst:u64,id:u64) -> u64 = "LoadCursorA";
+    fn class_rec(wc:u64) -> u16 = "RegisterClassA";
+    fn notify(op:u32,data:u64) -> i32 = "Shell_NotifyIconW";
+    fn show(win:u64,mode:i32) -> i32 = "ShowWindow";
+    fn front(win:u64) -> i32 = "SetForegroundWindow";
+    fn minimized(win:u64) -> i32 = "IsIconic";
+    fn standard(win:u64,event:u32,w:u64,l:u64) -> u64 = "DefWindowProcA";
+    fn post(win:u64,event:u32,w:u64,l:u64) -> i32 = "PostMessageA";
+    fn terminate(code:i32) = "PostQuitMessage";
+    fn menu() -> u64 = "CreatePopupMenu";
+    fn item(menu:u64,flags:u32,id:u64,name:std.ffi.CStr) -> i32 = "AppendMenuA";
+    fn track(menu:u64,flags:u32,x:i32,y:i32,res:u32,win:u64,r:u64) -> u32 = "TrackPopupMenu";
+    fn destroy(menu:u64) -> i32 = "DestroyMenu";
+    fn coords(mut position:u64) -> i32 = "GetCursorPos";
+    @c_symbol("bs_proc") fn proc() -> std.ffi.CFn<fn(u64,u32,u64,u64) -> u64>;
+}
+priv const TRAY:u32=0x8001
+@c_fn("bs_proc")
+pub fn window_proc(win:u64,event:u32,w:u64,l:u64) -> u64 {
+    provide { Shell } {
+        if event==2 { Shell.terminate(0)
+            return 0 }
+        if event==TRAY {
+            if l==514 || l==515 {
+                let _=Shell.show(win,9)
+                let _=Shell.front(win)
+            }
+            if l==517 {
+                let _=Shell.front(win)
+                let menu=Shell.menu()
+                let _=Shell.item(menu,0,1,c"Abrir Bloodshot")
+                let _=Shell.item(menu,0,2,c"Activar o pausar dibujo")
+                let _=Shell.item(menu,0,3,c"Salir")
+                let coords:u64=0
+                let _=Shell.coords(mut coords)
+                let at=(coords&0xffffffff).to_i64()
+                let x=((at&4294967295)+2147483648)%4294967296-2147483648
+                let y=(((coords>>32).to_i64()+2147483648)%4294967296)-2147483648
+                let cmd=Shell.track(menu,0x102,x.to_i32(),y.to_i32(),0,win,0)
+                let _=Shell.destroy(menu)
+                if cmd==1 { let _=Shell.show(win,9) }
+                if cmd==2 { let _=Shell.post(win,256,68,0) }
+                if cmd==3 { let _=Shell.post(win,16,0,0) }
+            }
+            return 0
+        }
+        Shell.standard(win,event,w,l)
+    }
+}
+priv fn open_studio(ww:i32,wh:i32) -> u64 needs { Shell,Win,std.Unsafe,Memory } {
+    let wc=alloc(72)
+    defer { free(wc) }
+    let inst=Shell.module(0)
+    let name=c"BloodshotStudio"
+    put_q(wc+8,Shell.proc().raw())
+    put_q(wc+24,inst)
+    put_q(wc+32,Shell.icon(inst,101))
+    put_q(wc+40,Shell.arrow(0,32512))
+    put_q(wc+64,name.as_ptr())
+    if Shell.class_rec(wc)==0 { return 0 }
+    Win.window(0,name,c"Bloodshot  /  Estudio gestual",0x10ca0000,25,30,ww,wh,0,0,inst,0)
+}
+priv fn tray(win:u64,p:u64,op:u32,live:bool,demo:bool) needs { Shell,std.Unsafe } {
+    put_d(p,976)
+    put_q(p+8,win)
+    put_d(p+16,1)
+    put_d(p+20,7)
+    put_d(p+24,TRAY)
+    put_q(p+32,Shell.icon(Shell.module(0),101))
+    wide(p+40,if live {"Bloodshot - Camara activa"} else if demo {"Bloodshot - Pizarra de prueba"} else {"Bloodshot - Camara apagada"})
+    let _=Shell.notify(op,p)
+}

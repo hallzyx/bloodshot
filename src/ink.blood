@@ -140,3 +140,15 @@ test "thumb release, loss and jumps split strokes, undo keeps prior strokes" {
     for i in 3..20 { tick(mut s,.Clear,Point{},100*i) }
     assert s.lines.len()==0
 }
+
+// Switching inputs clears camera content but preserves the chosen tool.
+priv fn reset_source(mut s:Board) {
+    s.lines.clear()
+    s.drawing=false
+    s.seen=false
+    s.active=false
+    s.held=false
+    s.prior=.Free
+    s.last=0
+    s.since=0
+}

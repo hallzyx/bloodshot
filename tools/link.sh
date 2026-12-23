@@ -9,7 +9,8 @@ mapfile -t files < <(awk '/^[0-9]+-.*\.ll /{print $1}' MANIFEST.txt)
 clang -c $(sed -n 's/^cflags: //p' MANIFEST.txt) "${files[@]}"
 if [[ $1 == app ]]; then
   out=Bloodshot.exe
-  args=("$lib/crt2.o" --subsystem windows "$dir/dist/onnxruntime.lib" -lmf -lmfplat -lmfreadwrite -lgdi32 -luser32)
+  (cd "$dir" && x86_64-w64-mingw32-windres --preprocessor=cat -i windows/app.rc -O coff -o build/desktop.o)
+  args=("$lib/crt2.o" "$dir/build/desktop.o" -ladvapi32 -lshell32 --subsystem windows "$dir/dist/onnxruntime.lib" -lmf -lmfplat -lmfreadwrite -lgdi32 -luser32)
 elif [[ $1 == smoke ]]; then
   out=Smoke.exe
   args=("$lib/crt2.o" --subsystem console)

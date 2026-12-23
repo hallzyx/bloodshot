@@ -2,6 +2,8 @@ namespace bloodshot
 // All UI operations use a separate GDI back buffer. Only the 640x480
 // video surface is copied to the DirectShow channel.
 priv extern service Gdi {
+    fn draw(dc:u64,x:i32,y:i32,icon:u64,w:i32,h:i32,index:u32,bg:u64,flags:u32) -> i32 = "DrawIconEx";
+    fn draw_text(dc:u64,t:u64,len:i32,bounds:u64,flags:u32) -> i32 = "DrawTextW";
     fn mem(dc:u64) -> u64 = "CreateCompatibleDC";
     fn image(dc:u64,w:i32,h:i32) -> u64 = "CreateCompatibleBitmap";
     fn blit(dc:u64,x:i32,y:i32,w:i32,h:i32,src:u64,sx:i32,sy:i32,op:u32) -> i32 = "BitBlt";
@@ -20,11 +22,6 @@ priv extern service Gdi {
     fn utf8(cp:u32,f:u32,s:std.ffi.CStr,n:i32,out:u64,len:i32) -> i32 = "MultiByteToWideChar";
     fn text(dc:u64,x:i32,y:i32,s:u64,len:i32) -> i32 = "TextOutW";
 }
-priv const MINT:u32=0xcef643
-priv const LIGHT:u32=0xf8f4ef
-priv const MUTED:u32=0xc8b7a9
-priv const DARK:u32=0x20160e
-priv const PANEL:u32=0x382c22
 priv fn rect(dc:u64,x:i32,y:i32,w:i32,h:i32,r:i32,color:u32) needs { Gdi } {
     let brush=Gdi.brush(color)
     let old=Gdi.select(dc,brush)
@@ -42,99 +39,166 @@ priv fn label(dc:u64,x:i32,y:i32,c:u32,t:std.ffi.CStr) needs { Win,Gdi,Memory } 
 priv fn font(size:i32,weight:i32) -> u64 needs { Gdi } {
     Gdi.font(-size,0,0,0,weight,0,0,0,1,0,0,5,0,c"Segoe UI")
 }
+priv const BG:u32=0x171515
+priv const SIDE:u32=0x201e1e
+priv const BLOCK:u32=0x302d2d
+priv const EDGE:u32=0x383534
+priv const LIGHT:u32=0xf8f7f7
+priv const MUTED:u32=0xb7b1af
+priv const ROSE:u32=0x7665ff
+priv const ACCENT:u32=0x5340f2
+priv const GREEN:u32=0xb4e761
 priv fn hit(x:u64,y:u64,idle:bool) -> u64 {
-    if y<44 {
-        if x>=513 { return 67 }
-        if x>=388 { return 68 }
-        if x>=272 { return 80 }
+    if y>=14 && y<51 && x>=730 && x<940 { return 82 }
+    if idle && y>=383 && y<429 && x>=251 && x<429 { return 67 }
+    if x>=20 && x<660 && y>=571 && y<615 {
+        if x<203 { return if idle {72} else {67} }
+        if x>=211 && x<362 { return 80 }
+        if x>=370 && x<525 { return 78 }
+        if x>=533 { return 77 }
     }
-    if idle && y>=342 && y<=386 {
-        if x>=146 && x<322 { return 67 }
-        if x>=328 && x<495 { return 80 }
+    if x<698 || x>=922 { return 0 }
+    if y>=91 && y<131 { return 68 }
+    if y>=180 && y<315 {
+        let i=(y-180)/45
+        if (y-180)%45<40 { return 49+i }
     }
-    if y>=524 && y<565 {
-        if x<115 {return 49}
-        if x<205 {return 50}
-        if x<309 {return 51}
-        if x<365 {return 84}
-        if x<401 {return 189}
-        if x<436 {return 187}
-        if x<544 {return 90}
-        return 88
+    if y>=382 && y<424 {
+        let i=(x-698)/59
+        if i<4 && (x-698)%59<47 { return 301+i }
     }
-    if y>=565 && x>=513 { return 77 }
+    if y>=451 && y<493 {
+        if x<740 { return 189 }
+        if x>=880 { return 187 }
+    }
+    if y>=550 && y<592 { return if x<810 {90} else {88} }
     0
 }
-priv fn ui(win:u64,buf:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool) needs { Win,Gdi,Memory } {
+priv fn center(dc:u64,x:i32,y:i32,w:i32,h:i32,c:u32,s:std.ffi.CStr) needs { Win,Gdi,Memory,std.Unsafe } {
+    let p=alloc(544)
+    defer { free(p) }
+    put_d(p,x.to_u32())
+    put_d(p+4,y.to_u32())
+    put_d(p+8,(x+w).to_u32())
+    put_d(p+12,(y+h).to_u32())
+    let n=Gdi.utf8(65001,0,s,s.len().to_i32(),p+24,256)
+    let _=Win.fg(dc,c)
+    let _=Gdi.draw_text(dc,p+24,n,p,0x825)
+}
+priv fn button(dc:u64,x:i32,y:i32,w:i32,bg:u32,c:u32,s:std.ffi.CStr) needs { Win,Gdi,Memory,std.Unsafe } {
+    rect(dc,x,y,w,41,15,bg)
+    center(dc,x,y,w,40,c,s)
+}
+priv fn idle_art(dc:u64) needs { Gdi } {
+    rect(dc,20,72,641,481,22,0x100f0f)
+    for j in 0..19 {
+        for i in 0..25 {
+            rect(dc,52+24*i.to_i32(),95+24*j.to_i32(),3,3,2,0x2c2929)
+        }
+    }
+    // A continuous rising stroke, with a single loop.
+    for n in 0..540 {
+        let t=n.to_f32()/539.0
+        let a=t*6.2831853
+        let x=161.0+t*344.0+96.0*a.sin()
+        let y=211.0+48.0*a.cos()-55.0*t
+        let col:u32=0x4435ff+(n.to_u32()*83/540)*256+(n.to_u32()*50/540)*65536
+        rect(dc,x.to_i32(),y.to_i32(),7,7,7,col)
+    }
+    for n in 0..24 {
+        let i=n.to_i32()
+        rect(dc,505-i,204-i,7,7,7,0x7587ff)
+        rect(dc,505-i,204+i*3/4,7,7,7,0x7587ff)
+    }
+    rect(dc,155,253,19,19,19,ACCENT)
+    rect(dc,160,258,9,9,9,LIGHT)
+}
+priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,installed:bool) needs { Win,Gdi,Memory,Shell,std.Unsafe } {
     let target=Win.dc(win)
     let dc=Gdi.mem(target)
-    let bitmap=Gdi.image(target,640,592)
+    let bitmap=Gdi.image(target,960,632)
     let old=Gdi.select(dc,bitmap)
-    let _=Win.dib(dc,0,0,640,592,0,0,640,592,buf,info,0,0xcc0020)
-    let normal=font(14,500)
-    let big=font(31,700)
-    let bold=font(18,700)
+    let normal=font(15,400)
+    let small=font(13,500)
+    let big=font(34,700)
+    let bold=font(22,700)
+    let action=font(15,600)
     let original=Gdi.select(dc,bold)
     let _=Gdi.select(dc,Gdi.stock(8))
     let _=Gdi.mode(dc,1)
-    rect(dc,17,11,19,22,14,MINT)
-    rect(dc,22,16,9,12,8,DARK)
-    label(dc,45,10,LIGHT,c"Bloodshot")
-    let _=Gdi.select(dc,normal)
-    label(dc,163,13,MUTED,if demo {c"PRUEBA"} else if live {c"EN VIVO"} else {c"LOCAL"})
-    rect(dc,272,6,108,32,12,if demo {MINT} else {PANEL})
-    label(dc,288,13,if demo {DARK} else {LIGHT},if demo {c"Salir prueba"} else {c"Prueba  P"})
-    rect(dc,388,6,117,32,12,if s.active {MINT} else {PANEL})
-    label(dc,401,13,if s.active {DARK} else {LIGHT},if !s.active {c"Activar  D"} else if s.drawing {c"Dibujando"} else {c"Pausar  D"})
-    rect(dc,513,6,113,32,12,if live {0x493655} else {PANEL})
-    label(dc,525,13,LIGHT,if live {c"Apagar  C"} else {c"Cámara  C"})
-    if !live && !demo {
-        rect(dc,0,44,641,481,0,DARK)
-        for row in 0..20 { for col in 0..26 {
-            rect(dc,20+24*col.to_i32(),55+24*row.to_i32(),3,3,2,0x382d22)
-        } }
-        // A single pen path leading from the initial point to an arrow.
-        for i in 0..280 {
-            let a=i.to_f32()/279.0
-            let t=a*7.3
-            let x=200.0+a*258.0-41.0*t.sin()
-            let y=180.0-36.0*t.cos()-a*29.0
-            rect(dc,x.to_i32(),y.to_i32(),6,6,6,MINT)
-        }
-        for n in 0..23 {
-            let i=n.to_i32()
-            rect(dc,422-i,121+i/2,6,6,6,MINT)
-            rect(dc,422+i/2,121+i,6,6,6,MINT)
-        }
-        rect(dc,195,139,16,16,16,MINT)
+    rect(dc,0,0,961,633,0,BG)
+    let _=Gdi.draw(dc,20,15,Shell.icon(Shell.module(0),101),34,34,0,0,3)
+    label(dc,64,18,LIGHT,c"Bloodshot")
+    let _=Gdi.select(dc,small)
+    rect(dc,211,29,8,8,8,if live {GREEN} else if demo {ROSE} else {MUTED})
+    label(dc,227,24,MUTED,if live {c"Cámara activa"} else if demo {c"Pizarra de prueba"} else {c"Cámara apagada"})
+    rect(dc,731,15,210,36,14,BLOCK)
+    rect(dc,745,29,8,8,8,if installed {GREEN} else {MUTED})
+    center(dc,754,15,178,35,LIGHT,if installed {c"Quitar cámara virtual"} else {c"Registrar cámara virtual"})
+    if live || demo {
+        let _=Win.dib(dc,20,72,640,480,0,0,640,480,frame,info,0,0xcc0020)
+    } else {
+        idle_art(dc)
         let _=Gdi.select(dc,big)
-        label(dc,201,235,LIGHT,c"Dibuja en el aire")
+        center(dc,20,280,640,50,LIGHT,c"Dibuja en el aire")
         let _=Gdi.select(dc,normal)
-        label(dc,147,286,MUTED,c"Haz una V durante un segundo para activar los gestos.")
-        label(dc,143,307,MUTED,c"Forma una L para dibujar y guarda el pulgar para parar.")
-        rect(dc,146,346,174,40,15,MINT)
-        rect(dc,328,346,166,40,15,PANEL)
-        label(dc,175,356,DARK,c"Encender cámara")
-        label(dc,346,356,LIGHT,c"Probar con el ratón")
+        center(dc,20,336,640,26,MUTED,c"Tus trazos se verán sobre el vídeo de tu cámara.")
+        let _=Gdi.select(dc,action)
+        button(dc,251,385,178,ACCENT,LIGHT,c"Encender cámara")
+        let _=Gdi.select(dc,small)
+        center(dc,20,491,640,20,MUTED,c"V para activar   /   L para dibujar   /   Palma para borrar")
     }
-    let profile:i32=if s.laser {3} else if s.ttl>0 {2} else {1}
-    rect(dc,if profile==1 {12} else if profile==2 {115} else {205},531,if profile==1 {100} else {88},30,10,PANEL)
-    label(dc,23,537,if profile==1 {MINT} else {MUTED},c"1  Reunión")
-    label(dc,130,537,if profile==2 {MINT} else {MUTED},c"2  Pitch")
-    label(dc,215,537,if profile==3 {MINT} else {MUTED},c"3  Láser")
-    let rgb=s.color
-    let ink=((rgb&255)<<16)+(rgb&0xff00)+(rgb>>16)
-    rect(dc,322-s.radius,541-s.radius,10+s.radius*2,10+s.radius*2,36,ink)
-    label(dc,348,537,MUTED,c"T")
-    label(dc,377,537,LIGHT,c"−      +")
-    label(dc,450,537,LIGHT,c"Z  Deshacer")
-    label(dc,552,537,LIGHT,c"X  Borrar")
-    label(dc,20,567,MUTED,if demo {c"Arrastra para dibujar. La cámara virtual muestra la pizarra."} else {c"V  Activar o pausar     Palma  Borrar (1,5 s)     N  Otra cámara"})
-    label(dc,524,567,if mirror {MINT} else {MUTED},c"M  Espejo")
-    let _=Gdi.blit(target,0,0,640,592,dc,0,0,0xcc0020)
+    let _=Gdi.select(dc,normal)
+    button(dc,20,572,183,BLOCK,LIGHT,if live {c"Apagar cámara"} else if demo {c"Usar cámara"} else {c"Guía de gestos"})
+    button(dc,211,572,151,if demo {0x392a42} else {BLOCK},if demo {ROSE} else {LIGHT},if demo {c"Salir de prueba"} else {c"Probar con ratón"})
+    button(dc,370,572,155,BLOCK,LIGHT,c"Otra cámara")
+    button(dc,533,572,127,BLOCK,if mirror {GREEN} else {MUTED},if mirror {c"Espejo: sí"} else {c"Espejo: no"})
+    rect(dc,680,72,261,542,22,SIDE)
+    let _=Gdi.select(dc,action)
+    label(dc,699,100,LIGHT,c"Dibujo")
+    rect(dc,876,98,45,24,24,if s.active {ACCENT} else {0x524d4d})
+    rect(dc,if s.active {898} else {879},101,18,18,18,LIGHT)
+    let _=Gdi.select(dc,small)
+    label(dc,770,102,if s.active {GREEN} else {MUTED},if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
+    label(dc,699,151,MUTED,c"MODO")
+    let mode:u64=if s.laser {2} else if s.ttl>0 {1} else {0}
+    for i in 0..3u64 {
+        let y=180+i.to_i32()*45
+        let selected=i==mode
+        let _=Gdi.select(dc,normal)
+        rect(dc,698,y,224,40,12,if selected {0x34262f} else {BLOCK})
+        rect(dc,711,y+15,11,11,11,if selected {ROSE} else {0x625858})
+        if !selected { rect(dc,713,y+17,7,7,7,BLOCK) }
+        label(dc,733,y+10,if selected {LIGHT} else {MUTED},match i {0=>c"Reunión",1=>c"Pitch",_=>c"Puntero láser"})
+        let _=Gdi.select(dc,small)
+        label(dc,894,y+11,MUTED,match i {0=>c"1",1=>c"2",_=>c"3"})
+    }
+    label(dc,699,320,MUTED,match mode {0=>c"Los trazos permanecen.",1=>c"La tinta dura 3,5 segundos.",_=>c"Señala sin dejar trazos."})
+    label(dc,699,359,MUTED,c"COLOR")
+    for i in 0..4u64 {
+        let x=698+i.to_i32()*59
+        let rgb:u32=match i {0=>0x43f6ce,1=>0xffbd42,2=>0xff548c,_=>0xffffff}
+        let color=((rgb&255)<<16)+(rgb&0xff00)+(rgb>>16)
+        if rgb==s.color {
+            rect(dc,x,384,47,38,14,color)
+            rect(dc,x+2,386,43,34,12,SIDE)
+        }
+        rect(dc,x+5,389,37,28,9,color)
+    }
+    label(dc,699,434,MUTED,c"GROSOR")
+    let _=Gdi.select(dc,bold)
+    button(dc,698,455,42,BLOCK,LIGHT,c"−")
+    button(dc,880,455,42,BLOCK,LIGHT,c"+")
+    let color=((s.color&255)<<16)+(s.color&0xff00)+(s.color>>16)
+    rect(dc,758,475-s.radius,104,s.radius*2+1,26,color)
+    rect(dc,698,523,225,2,0,EDGE)
+    let _=Gdi.select(dc,normal)
+    button(dc,698,551,108,BLOCK,LIGHT,c"Deshacer")
+    button(dc,814,551,108,BLOCK,LIGHT,c"Borrar")
+    let _=Gdi.blit(target,0,0,960,632,dc,0,0,0xcc0020)
     let _=Gdi.select(dc,original)
     let _=Gdi.select(dc,old)
-    for handle in [bitmap,normal,big,bold] { let _=Gdi.delete(handle) }
+    for handle in [bitmap,normal,big,bold,action,small] { let _=Gdi.delete(handle) }
     let _=Gdi.done(dc)
     let _=Win.done(win,target)
 }
