@@ -1,5 +1,6 @@
 namespace bloodshot
 priv extern service Win {
+    fn foreground() -> u64 = "GetForegroundWindow";
     fn ort() -> u64 = "OrtGetApiBase";
     fn window(ex:u32,cls:std.ffi.CStr,title:std.ffi.CStr,style:u32,x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,module:u64,param:u64) -> u64 = "CreateWindowExA";
     fn adjust(rect:u64,style:u32,menu:i32) -> i32 = "AdjustWindowRect";
@@ -74,6 +75,8 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
     let frame=alloc(BYTES)
     defer { free(frame) }
     let s=new_board()
+    pen_pref(mut s,false)
+    let previous=natural()
     let tracking=new_tracker()
     let _=Gdi.focus(win)
     let demo=false
@@ -90,6 +93,7 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
             let event=read_d(msg+8)
             if event==15 || event==5 { dirty=true }
             if event==16 || event==18 { return }
+            if event==257 && read_q(msg+16)==32 { space_key(mut s,false,Win.time()) }
             if event==513 || (event==256 && (read_q(msg+24)&0x40000000)==0) {
                 dirty=true
                 let x=read_q(msg+24)&65535
@@ -97,7 +101,15 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                 let key=if event==513 {hit(x,y,!live && !demo)} else {read_q(msg+16)}
                 if event==513 && demo && x>=20 && x<660 && y>=72 && y<552 { stroke=true }
                 if key==72 {
-                    let _=alert(win,c"1. Mantén una V un segundo para activar o pausar el dibujo.\n\n2. Extiende el índice y el pulgar en L para trazar. Recoge el pulgar para moverte sin dibujar.\n\n3. Abre la palma durante 1,5 segundos para borrar.\n\nFiguras automáticas (S) corrige círculos, líneas, flechas, rectángulos, triángulos y checks de un solo trazo. Para una flecha, vuelve en diagonal desde la punta. Pulsa U para recuperar el original.\n\nTambién puedes probar con el ratón.",c"Guía de gestos",64)
+                    let _=alert(win,c"Mantén una V un segundo para activar o pausar. Abre la palma 1,5 segundos para borrar.\n\nG cambia cómo dibujas con el índice:\n• Índice libre: extiéndelo para dibujar y dóblalo para terminar.\n• L clásica: abre el pulgar para trazar y recógelo para apuntar.\n• Asistido: mantén Espacio con esta ventana activa.\n\nAlcance automático: muestra la mano completa al empezar. El cursor se separa del dedo para llegar a los bordes. Pulsa A para cambiar de alcance o K para medirlo tú.\n\nS ajusta figuras de un trazo. U recupera el original. Para una flecha, vuelve en diagonal desde la punta.",c"Guía de gestos",64)
+                }
+                if key==32 && live { space_key(mut s,true,Win.time()) }
+                if key==71 || (key>=311 && key<=313) {
+                    let pen=if key==71 {
+                        match s.pen {.Index=>Pen.Classic,.Classic=>Pen.Space,_=>Pen.Index}
+                    } else { match key {311=>Pen.Index,312=>Pen.Classic,_=>Pen.Space} }
+                    if !demo { change_pen(mut s,pen) } else { s.pen=pen }
+                    pen_pref(mut s,true)
                 }
                 if key==82 { installed=configure(win) }
                 if key>=301 && key<=304 {
@@ -113,11 +125,19 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                     s.active=demo
                 }
                 if key==27 {
-                    if s.reach.sampling { s.reach=natural() } else { return }
+                    if s.reach.sampling { s.reach=previous
+                        interrupt_pen(mut s) } else { return }
                 }
                 if key==75 && live {
-                    calibrate(mut s.reach)
-                    tick(mut s,.Free,Point{},Win.time())
+                    interrupt_pen(mut s)
+                    if !s.reach.sampling { previous=s.reach }
+                    if s.reach.sampling && !enough(s.reach) { s.reach=previous }
+                    else { calibrate(mut s.reach) }
+                }
+                if key==65 && live && !s.reach.sampling {
+                    interrupt_pen(mut s)
+                    s.reach=if s.reach.auto {natural()} else {automatic()}
+                    s.reach.changed=true
                 }
                 if key==67 || key==78 {
                     let was_input=live || demo
@@ -139,6 +159,7 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                             index=0
                             live=start_cam(cam,index)
                         }
+                        if live { area_pref(mut s.reach,index,mirror,false) }
                         if !live {
                             close_cam(cam)
                             let _=alert(win,c"No hay imagen. Revisa el permiso de cámara y cierra otras aplicaciones que la usen.",c"Bloodshot",48)
@@ -146,11 +167,11 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                     }
                 }
                 if key==68 { s.active= !s.active
-                    s.drawing=false }
+                    interrupt_pen(mut s) }
                 if key==77 { mirror= !mirror
                     tracking=new_tracker()
-                    s.reach=natural()
-                    s.drawing=false
+                    if live { area_pref(mut s.reach,index,mirror,false) }
+                    interrupt_pen(mut s)
                     s.lines.clear()
                     s.seen=false }
                 if key==83 && !s.laser { s.smart= !s.smart }
@@ -168,6 +189,7 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                     s.active=true
                     s.drawing=false
                 }
+                if live && s.reach.changed { area_pref(mut s.reach,index,mirror,true) }
                 if key==67 || key==78 || key==80 { tray(win,icon,1,live,demo) }
             }
             let _=Win.dispatch(msg)
@@ -177,7 +199,11 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                 misses=0
                 let h=track(mut tracking,v,frame,began)
                 let now=Win.time()
+                if s.space && (Win.foreground()!=win || Gdi.key(32)>=0 || !s.active) {
+                    space_key(mut s,false,now)
+                }
                 camera_tick(mut s,h,now)
+                if s.reach.changed { area_pref(mut s.reach,index,mirror,true) }
                 paint(s,frame,now)
                 publish(shared,frame,now)
             } else {

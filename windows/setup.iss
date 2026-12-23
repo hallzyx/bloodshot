@@ -121,6 +121,7 @@ var
   Path: String;
 begin
   if CurUninstallStep = usUninstall then begin
+    RegDeleteKeyIncludingSubkeys(HKCU64, 'Software\Bloodshot\Studio');
     if RegQueryStringValue(HKCU64, ClassPath + '\InprocServer32', '', Path) and
        (CompareText(Path, ExpandConstant('{app}\BloodshotCamera.dll')) = 0) then begin
       RegDeleteKeyIncludingSubkeys(HKCU64, CameraPath);

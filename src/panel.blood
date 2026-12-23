@@ -57,9 +57,10 @@ priv fn hit(x:u64,y:u64,idle:bool) -> u64 {
         if x>=370 && x<525 { return 78 }
         if x>=533 { return 77 }
     }
-    if !idle && y>=14 && y<51 && x>=530 && x<720 { return 75 }
+    if !idle && y>=14 && y<51 && x>=518 && x<720 { return if x<627 {65} else {75} }
     if x<698 || x>=922 { return 0 }
     if y>=91 && y<131 { return 68 }
+    if y>=130 && y<166 { return 311+(x-698)/75 }
     if y>=180 && y<315 {
         let i=(y-180)/45
         if (y-180)%45<40 { return 49+i }
@@ -137,15 +138,18 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     label(dc,227,24,MUTED,if live {c"Cámara activa"} else if demo {c"Pizarra de prueba"} else {c"Cámara apagada"})
     if live {
         let r=s.reach
-        let status=if r.sampling {c"Calibrando"} else if waiting(s) || s.prior==.Lost || s.prior==.Trail {
+        let status=if r.sampling {c"Calibrando"} else if r.auto && !r.enabled {c"Muestra la mano"} else if waiting(s) || s.prior==.Lost || s.prior==.Trail {
             if s.seen {c"Recuperando índice"} else {c"Buscando mano"}
         } else if s.prior==.Free {c"Extiende el índice"} else if s.prior==.Toggle {c"V detectada"}
         else if s.prior==.Clear {c"Palma abierta"} else {c"Índice detectado"}
         label(dc,365,24,if waiting(s) || s.prior==.Lost || s.prior==.Trail {ROSE} else {GREEN},status)
-        rect(dc,530,15,190,36,14,if r.sampling {ACCENT} else {BLOCK})
-        center(dc,530,15,190,35,LIGHT,if r.sampling {
-            if enough(r) {c"Usar área   K"} else {c"Cancelar   K"}
-        } else if r.enabled {c"Alcance natural   K"} else {c"Calibrar alcance   K"})
+        rect(dc,518,15,105,36,14,if r.auto {0x392a42} else {BLOCK})
+        center(dc,518,15,105,35,if r.auto {GREEN} else {LIGHT},if r.auto {c"Auto   A"}
+            else if r.sampling {c"Manual"} else if r.enabled {c"A medida   A"} else {c"Natural   A"})
+        rect(dc,628,15,92,36,14,if r.sampling {ACCENT} else {BLOCK})
+        center(dc,628,15,92,35,LIGHT,if r.sampling {
+            if enough(r) {c"Aplicar   K"} else {c"Cancelar   K"}
+        } else if r.enabled && !r.auto {c"Quitar   K"} else {c"Calibrar   K"})
     }
     rect(dc,731,15,210,36,14,BLOCK)
     rect(dc,745,29,8,8,8,if installed {GREEN} else {MUTED})
@@ -153,6 +157,10 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     if live || demo {
         let _=Win.dib(dc,20,72,640,480,0,0,640,480,frame,info,0,0xcc0020)
         // Calibration overlay stays on the local GDI surface.
+        if live && s.reach.auto && !s.reach.enabled {
+            rect(dc,68,485,544,46,14,BG)
+            center(dc,68,485,544,45,LIGHT,c"Para ajustar el alcance, muestra toda la mano con el índice arriba o en V.")
+        }
         if live && s.reach.sampling {
             let r=s.reach
             if r.count>0 {
@@ -171,7 +179,7 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
             }
             rect(dc,42,86,596,56,14,BG)
             center(dc,42,89,596,23,LIGHT,if enough(r) {c"Pulsa K para ampliar el movimiento a la pantalla o Esc para cancelar."}
-                else {c"Traza un círculo amplio y cómodo con el índice. Mantén la palma visible."})
+                else {c"Traza un rectángulo cómodo con el índice. Mantén la palma visible."})
             center(dc,42,111,596,23,MUTED,c"El punto se separará del dedo para llegar más lejos. No se guardará tinta.")
         }
     } else {
@@ -183,7 +191,12 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
         let _=Gdi.select(dc,action)
         button(dc,251,385,178,ACCENT,LIGHT,c"Encender cámara")
         let _=Gdi.select(dc,small)
-        center(dc,20,491,640,20,MUTED,c"V para activar   /   L para dibujar   /   Palma para borrar")
+        center(dc,20,476,640,20,LIGHT,match s.pen {
+            .Index=>c"Extiende el índice para dibujar y dóblalo para terminar.",
+            .Classic=>c"Forma una L para dibujar y recoge el pulgar para terminar.",
+            .Space=>c"Apunta con el índice y mantén Espacio para dibujar."
+        })
+        center(dc,20,504,640,20,MUTED,c"V para activar o pausar    /    Palma para borrar    /    G para cambiar el gesto")
     }
     let _=Gdi.select(dc,normal)
     button(dc,20,572,183,BLOCK,LIGHT,if live {c"Apagar cámara"} else if demo {c"Usar cámara"} else {c"Guía de gestos"})
@@ -197,7 +210,12 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     rect(dc,if s.active {898} else {879},101,18,18,18,LIGHT)
     let _=Gdi.select(dc,small)
     label(dc,770,102,if s.active {GREEN} else {MUTED},if s.reach.sampling {c"Calibrando"} else if waiting(s) {c"En espera"} else if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
-    label(dc,699,151,MUTED,c"MODO")
+    for i in 0..3u64 {
+        let x=698+i.to_i32()*75
+        let selected=match i {0=>s.pen==.Index,1=>s.pen==.Classic,_=>s.pen==.Space}
+        rect(dc,x,130,73,36,10,if selected {0x392a42} else {BLOCK})
+        center(dc,x,130,73,35,if selected {GREEN} else {MUTED},match i {0=>c"Índice",1=>c"L clásica",_=>c"Espacio"})
+    }
     let mode:u64=if s.laser {2} else if s.ttl>0 {1} else {0}
     for i in 0..3u64 {
         let y=180+i.to_i32()*45
@@ -219,7 +237,10 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
         rect(dc,789,317,133,29,10,BLOCK)
         center(dc,789,317,133,28,LIGHT,c"Ver original   U")
     } else {
-        label(dc,699,324,MUTED,match mode {0=>c"Los trazos permanecen.",1=>c"La tinta dura 3,5 segundos.",_=>c"Señala sin dejar trazos."})
+        label(dc,699,324,MUTED,if demo {c"Arrastra el ratón para dibujar."} else if s.laser {c"Señala sin dejar trazos."}
+            else if live && !s.active {c"Mantén la V para activar."}
+            else if mode==1 {c"La tinta dura 3,5 segundos."}
+            else {match s.pen {.Index=>c"Dobla el índice para parar.",.Classic=>c"Recoge el pulgar para parar.",.Space=>c"Mantén Espacio para dibujar."}})
     }
     label(dc,699,359,MUTED,c"COLOR")
     for i in 0..4u64 {

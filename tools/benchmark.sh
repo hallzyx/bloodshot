@@ -25,4 +25,4 @@ tar -xzf linux.tgz
 ffmpeg -loglevel error -y -i hand.jpg -vf 'scale=420:-2,pad=640:480:(ow-iw)/2:(oh-ih)/2:white' -pix_fmt bgra -f rawvideo hand.bgra
 ffmpeg -loglevel error -y -i pointing_up.jpg -vf scale=236:248 -pix_fmt bgra -f rawvideo pointing.bgra
 blood build bloodshot.main --release -o probe
-LD_LIBRARY_PATH="$PWD/onnxruntime-linux-x64-1.22.0/lib:${LD_LIBRARY_PATH:-}" ./probe
+LD_LIBRARY_PATH="$PWD/onnxruntime-linux-x64-1.22.0/lib:${LD_LIBRARY_PATH:-}" stdbuf -oL ./probe

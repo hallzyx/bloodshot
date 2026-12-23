@@ -123,7 +123,7 @@ test "recovery cannot join a far point, a long loss or a lifted thumb" {
 }
 test "calibration covers the bottom with less travel without distorting circles" {
     let s=new_board()
-    assert hit(550,34,false)==75 && hit(550,34,true)==0
+    assert hit(550,34,false)==65 && hit(670,34,false)==75 && hit(550,34,true)==0
     s.active=true
     calibrate(mut s.reach)
     assert s.reach.sampling
@@ -146,8 +146,8 @@ test "calibration covers the bottom with less travel without distorting circles"
     assert enough(s.reach) && !s.drawing && s.lines.len()==0
     calibrate(mut s.reach)
     let low=mapped(s.reach,pt(305.0,272.0))
-    let right=mapped(s.reach,pt(405.0,172.0))
-    assert low.y>465.0 && (low.y-240.0-(right.x-320.0)).abs()<0.1
+    let right=mapped(s.reach,pt(365.0,172.0))
+    assert low.y>465.0 && (mapped(s.reach,pt(305.0,232.0)).y-240.0-(right.x-320.0)).abs()<0.1
     assert !inside(mapped(s.reach,pt(-1.0,200.0)))
     calibrate(mut s.reach)
     assert !s.reach.enabled && !s.reach.sampling
@@ -245,6 +245,11 @@ test "a nearby opposite hand and a remote palm cannot steal a live lock" {
     h.side=0.93
     for i in 0..21 { h.p[i].x+=290.0 }
     assert !remember(mut t,h,180) && t.updated==100
+    assert !reacquire(mut t,h,260)
+    h.side=0.04
+    assert !reacquire(mut t,h,320)
+    h.side=0.94
+    assert reacquire(mut t,h,330) && t.updated==330
 }
 
 test "a fingertip match requires detail, uniqueness and a recent landmark" {

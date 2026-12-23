@@ -1,10 +1,17 @@
 namespace bloodshot
-// Optional, uniform gain. Sampling is local to the preview and never inks.
+// Camera coordinates only. The manual sampler and the automatic estimator
+// both produce a fixed 4:3 viewport for the lifetime of a stroke.
 @derive(Copy)
 priv struct Reach {
-    sampling:bool=false, enabled:bool=false, low:Point, high:Point, gain:f32=1.0, count:u64=0
+    sampling:bool=false, enabled:bool=false, low:Point, high:Point, gain:f32=1.0, count:u64=0,
+    auto:bool=false, estimate:f32=0.0, samples:u64=0, changed:bool=false
 }
 priv fn natural() -> Reach { Reach{low:pt(640.0,480.0),high:Point{}} }
+priv fn automatic() -> Reach {
+    let r=natural()
+    r.auto=true
+    r
+}
 priv fn inside(p:Point) -> bool { p.x>=0.0 && p.x<640.0 && p.y>=0.0 && p.y<480.0 }
 priv fn measure(mut r:Reach,p:Point) {
     if !inside(p) { return }
@@ -15,16 +22,52 @@ priv fn measure(mut r:Reach,p:Point) {
 priv fn enough(r:Reach) -> bool {
     r.count>=12 && r.high.x-r.low.x>=120.0 && r.high.y-r.low.y>=100.0
 }
+priv fn fit_area(mut r:Reach) {
+    // Inscribe rather than surround the measured box. The short axis
+    // determines the gain so every corner is reachable without stretching.
+    let w=r.high.x-r.low.x
+    let h=r.high.y-r.low.y
+    r.gain=std.num.max(640.0/w,480.0/h)
+    r.sampling=false
+    r.enabled=true
+    r.changed=true
+}
 priv fn calibrate(mut r:Reach) {
-    if r.sampling && enough(r) {
-        r.gain=std.num.min(2.5,std.num.min(616.0/(r.high.x-r.low.x),456.0/(r.high.y-r.low.y)))
-        r.sampling=false
-        r.enabled=true
-    } else {
-        let start= !r.sampling && !r.enabled
+    if r.sampling && enough(r) { fit_area(mut r) }
+    else {
+        let start= !r.sampling && (!r.enabled || r.auto)
         r=natural()
         r.sampling=start
+        r.changed= !start
     }
+}
+// Estimate the space needed below and beside a pointing finger. Use the
+// wrist and palm width, not the position of the user's raised fingertip.
+priv fn estimate_area(mut r:Reach,h:Hand) {
+    let tip=h.p[8]
+    let wrist=h.p[0]
+    let span=length_of(h.p[5],h.p[17])
+    if !inside(tip) || !inside(wrist) || !(span>=14.0 && span<260.0) {
+        r.samples=0
+        return
+    }
+    let below=std.num.max(wrist.y-tip.y,1.7*span)
+    let height=std.num.max(116.0,std.num.min(378.0,
+        std.num.min(422.0-below,0.75*(600.0-2.6*span))))
+    if r.samples==0 || (height-r.estimate).abs()>35.0 {
+        r.estimate=height
+        r.samples=1
+        return
+    }
+    r.samples+=1
+    r.estimate+=(height-r.estimate)/r.samples.to_f32()
+    if r.samples<8 { return }
+    r.samples=0
+    let size=r.estimate
+    if r.enabled && (size-(r.high.y-r.low.y)).abs()<24.0 { return }
+    r.low=pt(320.0-size*2.0/3.0,28.0)
+    r.high=pt(320.0+size*2.0/3.0,28.0+size)
+    fit_area(mut r)
 }
 priv fn mapped(r:Reach,p:Point) -> Point {
     if !r.enabled || !inside(p) { return p }
@@ -33,17 +76,55 @@ priv fn mapped(r:Reach,p:Point) -> Point {
     pt(std.num.max(0.0,std.num.min(639.0,x)),std.num.max(0.0,std.num.min(479.0,y)))
 }
 
+priv fn interrupt_pen(mut s:Board) {
+    s.drawing=false
+    s.seen=false
+    s.space=false
+    s.count=0
+    s.prior=.Free
+}
+priv fn change_pen(mut s:Board,pen:Pen) {
+    interrupt_pen(mut s)
+    s.pen=pen
+}
+priv fn space_key(mut s:Board,pressed:bool,now:u64) {
+    if s.pen!=.Space { return }
+    if !pressed && s.space {
+        s.last=now
+        finish_shape(mut s,now)
+        s.drawing=false
+        s.count=0
+    }
+    s.space=pressed && s.active && !s.reach.sampling
+}
 priv fn camera_tick(mut s:Board,h:Hand,now:u64) {
     let g=pose(h,s.drawing && now-s.confirmed<=180)
     let tip=h.p[8]
+    let pointing=g==.Ink || g==.Hover
     if s.reach.sampling {
         tick(mut s,.Free,Point{},now)
-        if (g==.Ink || g==.Hover) && inside(tip) {
+        if pointing && inside(tip) {
             measure(mut s.reach,tip)
             s.cursor=tip
             s.seen=true
         }
         return
+    }
+    if s.reach.auto && (!s.reach.enabled || !s.active) {
+        if pointing || g==.Toggle { estimate_area(mut s.reach,h) }
+        else { s.reach.samples=0 }
+        if !s.reach.enabled && pointing {
+            tick(mut s,.Free,Point{},now)
+            return
+        }
+    }
+    if pointing {
+        // A clipped thumb can look folded while the index is still
+        // tracked. Wait for confirmation instead of ending the shape.
+        if s.pen==.Classic && s.drawing && g==.Hover &&
+            (!inside(h.p[4]) || !inside(h.p[5]) || !inside(h.p[17])) { g=.Trail }
+        if s.pen==.Index { g=.Ink }
+        if s.pen==.Space { g=if s.space {.Ink} else {.Hover} }
     }
     tick(mut s,g,mapped(s.reach,tip),now)
 }

@@ -181,6 +181,17 @@ priv fn tracked_hand(mut t:Tracker,frame:u64,h:Hand,now:u64) -> Hand needs { std
     else { t.tip.valid=false }
     h
 }
+// After the untracked-ink deadline, a fast reposition can establish
+// a fresh lock without waiting the full patch lifetime. Require a strong
+// same-side palm and never let it override an actual fingertip match.
+priv fn reacquire(mut t:Tracker,h:Hand,now:u64) -> bool {
+    if !t.locked || now-t.updated<=180 || h.score<0.92 ||
+        !((t.side<0.2 && h.side<0.2) || (t.side>0.8 && h.side>0.8)) { return false }
+    let candidate=new_tracker()
+    if !remember(mut candidate,h,now) { return false }
+    t=candidate
+    true
+}
 priv fn track(mut t:Tracker,v:Vision,frame:u64,now:u64) -> Hand needs { Call,std.Unsafe } {
     if t.locked && now-t.updated>TIP_MS { t=new_tracker() }
     if t.locked {
@@ -198,6 +209,8 @@ priv fn track(mut t:Tracker,v:Vision,frame:u64,now:u64) -> Hand needs { Call,std
         t.crop.center.y+=t.tip.pos.y-old.y
         result.tip_only=true
         result.p[8]=t.tip.pos
+    } else if reacquire(mut t,global_hand,now) {
+        return tracked_hand(mut t,frame,global_hand,now)
     }
     result
 }

@@ -1,0 +1,50 @@
+namespace bloodshot
+// Only store numeric preferences. Never persist images or landmark history.
+priv const SETTINGS:str="Software\\Bloodshot\\Studio"
+priv fn preference(name:str,data:u64,bytes:u32,save:bool) -> bool needs { Registry,Memory,std.Unsafe } {
+    let buf=alloc(256)
+    defer { free(buf) }
+    wide(buf,SETTINGS)
+    wide(buf+128,name)
+    if save { return Registry.set(USER_KEY,buf,buf+128,3,data,bytes)==0 }
+    put_d(buf+248,bytes)
+    Registry.get(USER_KEY,buf,buf+128,8,0,data,buf+248)==0 && read_d(buf+248)==bytes
+}
+priv fn pen_pref(mut s:Board,save:bool) needs { Registry,Memory,std.Unsafe } {
+    let data=alloc(4)
+    defer { free(data) }
+    put_d(data,match s.pen {.Classic=>1,.Space=>2,_=>0})
+    let found=preference("Pen",data,4,save)
+    if !save {
+        s.pen=if !found {.Index} else {match read_d(data) {1=>.Classic,2=>.Space,_=>.Index}}
+    }
+}
+priv fn read_area(data:u64) -> Reach needs { std.Unsafe } {
+    let kind=read_d(data)
+    if kind==0 { return natural() }
+    if kind!=1 && kind!=2 { return automatic() }
+    let r=natural()
+    r.auto=kind==1
+    r.low=pt(read_f(data+4),read_f(data+8))
+    r.high=pt(read_f(data+12),read_f(data+16))
+    if !inside(r.low) || !inside(r.high) || !(r.high.x-r.low.x>=120.0 && r.high.y-r.low.y>=100.0) {
+        return automatic()
+    }
+    fit_area(mut r)
+    r.changed=false
+    r
+}
+priv fn area_pref(mut r:Reach,index:u64,mirror:bool,save:bool) needs { Registry,Memory,std.Unsafe } {
+    let data=alloc(20)
+    defer { free(data) }
+    let side=if mirror {"Mirror"} else {"Direct"}
+    let name="Area-${index}-${side}"
+    put_d(data,if r.auto {if r.enabled {1} else {3}} else if r.enabled {2} else {0})
+    put_f(data+4,r.low.x)
+    put_f(data+8,r.low.y)
+    put_f(data+12,r.high.x)
+    put_f(data+16,r.high.y)
+    let found=preference(name,data,20,save)
+    if !save { r=if found {read_area(data)} else {automatic()} }
+    r.changed=false
+}

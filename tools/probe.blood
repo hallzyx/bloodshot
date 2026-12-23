@@ -45,6 +45,7 @@ pub fn main() {
         assert detect(v,p).score==0.0
         assert h.score>0.76
         for radius in [130.0f32,160.0,185.0] { motion(v,p,radius) }
+        corners(v,p)
         free(p)
         close_vision(v)
     }
@@ -107,4 +108,64 @@ priv fn motion(v:Vision,frame:u64,radius:f32) needs { Probe,Call,Memory,std.Unsa
     assert track(mut t,v,frame,96*33).score<0.76
     assert visible>=94 && simulated.stroke==1
     assert tracked>=baseline && lower>=original && failures==0
+}
+
+priv fn corners(v:Vision,frame:u64) needs { Probe,Call,Memory,std.Unsafe } {
+    let pixels=alloc(236*248*4)
+    defer { free(pixels) }
+    let file=Probe.file(c"pointing.bgra",c"rb")
+    assert file!=0 && Probe.read(pixels,1,236*248*4,file)==236*248*4
+    let _=Probe.close(file)
+    let b=new_board()
+    b.reach=automatic()
+    change_pen(mut b,.Index)
+    let t=new_tracker()
+    let now:u64=0
+    let visible:u64=0
+    let fits_count:u64=0
+    for center in [pt(74.0,74.0),pt(566.0,74.0),pt(74.0,406.0),pt(566.0,406.0)] {
+        t=new_tracker()
+        for i in 0..72u64 {
+            let q=pt(320.0,148.0)
+            if i>=12 {
+                let a=6.2831853*(std.num.max(i,24)-24).to_f32()/47.0
+                let dest=step_along(center,pt(a.cos(),a.sin()),54.0)
+                let start=step_along(b.reach.low,dest,1.0/b.reach.gain)
+                // Move to the starting point while paused. Teleporting
+                // across the frame would trigger the other-hand guard.
+                q=step_along(q,offset(start,q),std.num.min(1.0,(i-11).to_f32()/12.0))
+                b.active=i>=24
+            }
+            let x=q.x.to_i32()-114
+            let y=q.y.to_i32()-42
+            let _=Memory.set(frame,174,BYTES)
+            for row in 0..248u64 {
+                let out=y+row.to_i32()
+                if out<0 || out>=480 { continue }
+                let start=std.num.max(0,-x)
+                let stop=std.num.min(236,640-x)
+                if stop<=start { continue }
+                copy(frame+4*(640*out+x+start).to_u64(),pixels+4*(row*236+start.to_u64()),4*(stop-start).to_u64())
+            }
+            now+=33
+            let h=track(mut t,v,frame,now)
+            camera_tick(mut b,h,now)
+            if i==11 { assert b.reach.enabled }
+            if i>=24 && b.seen && dist(b.cursor,mapped(b.reach,q))<1600.0 { visible+=1 }
+        }
+        // Pen-up only is synthetic. Positions and index poses come from ONNX.
+        now+=33
+        tick(mut b,.Free,Point{},now)
+        provide { std.mem.Arena } {
+            let note="corner ${center.x},${center.y} visible ${visible}, strokes ${b.stroke}, segments ${b.lines.len()}"
+            let _=Probe.log(std.ffi.CStr.from_str(note) ?? c"")
+        }
+        if can_restore(b) && b.shape==.Circle { fits_count+=1 }
+        b.active=false
+    }
+    provide { std.mem.Arena } {
+        let line="Automatic reach | gain ${b.reach.gain} | visible ${visible}/192 | strokes ${b.stroke} | circles ${fits_count}/4"
+        let _=Probe.log(std.ffi.CStr.from_str(line) ?? c"invalid output")
+    }
+    assert visible>=188 && b.stroke==4 && fits_count==4
 }

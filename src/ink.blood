@@ -36,7 +36,10 @@ priv fn pose(h:Hand,writing:bool) -> Pose {
 }
 @derive(Copy)
 priv struct Line { a:Point,b:Point,stroke:u64,time:u64,color:u32,radius:i32 }
+@derive(Copy, std.Eq)
+priv enum Pen { Classic, Index, Space }
 priv struct Board {
+    pen:Pen=.Classic, space:bool=false,
     smart:bool=true, shape:Shape, original:Vec<Line>,
     lines:Vec<Line>, active:bool=false, drawing:bool=false, seen:bool=false,
     cursor:Point, last:u64=0, since:u64=0, stroke:u64=0, held:bool=false,
@@ -66,6 +69,11 @@ priv fn segment(mut s:Board,a:Point,b:Point,now:u64) {
     s.lines.push(Line{a:a,b:b,stroke:s.stroke,time:now,color:s.color,radius:s.radius})
 }
 priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
+    // Limit motion in camera pixels. Enlarging the working area should
+    // not make an ordinary sweep look like a teleport.
+    let gain=if s.reach.enabled {s.reach.gain} else {1.0}
+    let recovery=std.num.min(140.0,70.0*gain)
+    let travel=std.num.min(200.0,100.0*gain)
     let age=now-s.confirmed
     let gap=now-s.last>155
     let recovering=waiting(s)
@@ -85,16 +93,19 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
         return
     }
     if g==.Trail {
-        // Buffer the path, never commit guessed ink. Only another nearby
-        // L can validate it. Do not chain a stale pause into a new trail.
-        if !s.active || !s.seen || gap || age>TIP_MS || !inside(pos) || dist(s.cursor,pos)>4900.0 {
+        // A held key confirms the pen independently of the hand. Other
+        // modes wait for nearby landmarks before committing a patch.
+        if !s.active || !s.seen || gap || age>TIP_MS || !inside(pos) || dist(s.cursor,pos)>recovery*recovery {
             s.seen=false
             s.drawing=false
             return
         }
+        let prev=s.cursor
         s.cursor=smooth(s.cursor,pos)
         if (recovering && age>limit) || s.count>=20 { s.drawing=false }
-        if s.drawing {
+        if s.drawing && s.pen==.Space && s.space {
+            if dist(prev,s.cursor)>=0.08 { segment(mut s,prev,s.cursor,now) }
+        } else if s.drawing {
             s.pending[s.count]=s.cursor
             s.count+=1
         }
@@ -111,16 +122,18 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
     // A transient palm or V pauses the pen. Count sustained commands
     // from their first sample without extending the recovery deadline.
     if s.active && s.drawing && (g==.Clear || g==.Toggle) && age<=180 && !gap { return }
+    if s.active && (g==.Hover || g==.Free) && !gap && (!recovering || age<=limit) {
+        finish_shape(mut s,now)
+    }
     if !s.active || (g!=.Hover && g!=.Ink) || !inside(pos) {
         s.seen=false
         s.drawing=false
         return
     }
-    if g==.Hover && !gap { finish_shape(mut s,now) }
     s.confirmed=now
     let old=s.cursor
     let delta=dist(old,pos)
-    let jump=gap || !s.seen || delta>10000.0 || (recovering && (age>limit || delta>4900.0))
+    let jump=gap || !s.seen || delta>travel*travel || (recovering && (age>limit || delta>recovery*recovery))
     s.cursor=if jump {pos} else {smooth(old,pos)}
     s.seen=true
     let buffered=s.count
@@ -208,6 +221,7 @@ test "thumb release, loss and jumps split strokes, undo keeps prior strokes" {
 priv fn reset_source(mut s:Board) {
     s.lines.clear()
     s.original.clear()
+    s.space=false
     s.reach=natural()
     s.drawing=false
     s.seen=false

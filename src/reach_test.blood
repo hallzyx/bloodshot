@@ -1,0 +1,152 @@
+namespace bloodshot
+priv fn pointing_hand(p:Point,size:f32) -> Hand {
+    let h=empty()
+    h.score=0.98
+    for j in 0..21 { h.p[j]=step_along(p,pt(30.0,110.0),size) }
+    h.p[0]=step_along(p,pt(30.0,170.0),size)
+    h.p[5]=step_along(p,pt(0.0,90.0),size)
+    h.p[6]=step_along(p,pt(0.0,50.0),size)
+    h.p[8]=p
+    h.p[17]=step_along(p,pt(60.0,108.0),size)
+    h.p[2]=step_along(p,pt(-6.0,128.0),size)
+    h
+}
+test "auto reach keeps the entire hand in view for four corner circles at three distances" {
+    for size in [0.65f32,1.0,1.65] {
+        let s=new_board()
+        s.reach=automatic()
+        change_pen(mut s,.Index)
+        for i in 0..8u64 { camera_tick(mut s,pointing_hand(pt(310.0,105.0),size),i*33) }
+        let r=s.reach
+        assert r.enabled && r.auto && r.changed && s.lines.len()==0
+        assert mapped(r,r.low).x<0.01 && mapped(r,r.low).y<0.01
+        assert mapped(r,r.high).x==639.0 && mapped(r,r.high).y==479.0
+        s.active=true
+        for center in [pt(60.0,60.0),pt(580.0,60.0),pt(60.0,420.0),pt(580.0,420.0)] {
+            for j in 0..35u64 {
+                let a=j.to_f32()*6.2831853/34.0
+                let dest=step_along(center,pt(a.cos(),a.sin()),51.0)
+                let h=pointing_hand(step_along(r.low,dest,1.0/r.gain),size)
+                for q in h.p { assert inside(q) }
+                camera_tick(mut s,h,s.last+33)
+            }
+            let folded=pointing_hand(pt(310.0,125.0),size)
+            folded.p[8]=folded.p[5]
+            camera_tick(mut s,folded,s.last+33)
+            assert !s.drawing && s.shape==.Circle && can_restore(s)
+            assert (length_of(s.lines[s.lines.len()-1].b,center)-51.0).abs()<4.0
+        }
+        assert s.stroke==4 && s.lines.len()==384
+    }
+}
+test "auto waits for a stable sample, freezes when active and adapts in pause" {
+    let s=new_board()
+    s.reach=automatic()
+    let a=pointing_hand(pt(300.0,110.0),1.0)
+    let b=pointing_hand(pt(300.0,110.0),1.5)
+    for i in 0..7u64 { camera_tick(mut s,a,i*33) }
+    assert !s.reach.enabled
+    camera_tick(mut s,a,231)
+    let gain=s.reach.gain
+    s.active=true
+    for i in 0..14u64 { camera_tick(mut s,b,264+i*33) }
+    assert s.reach.gain==gain
+    s.active=false
+    for i in 0..14u64 { camera_tick(mut s,b,726+i*33) }
+    assert s.reach.gain>gain
+}
+test "index ignores the thumb and the pen selector never joins strokes" {
+    assert hit(730,143,true)==311 && hit(805,143,false)==312 && hit(895,143,false)==313
+    let s=new_board()
+    let h=pointing_hand(pt(130.0,155.0),1.0)
+    change_pen(mut s,.Index)
+    camera_tick(mut s,h,50)
+    assert !s.drawing
+    s.active=true
+    camera_tick(mut s,h,100)
+    h.p[4]=pt(-15.0,240.0)
+    camera_tick(mut s,h,133)
+    assert s.drawing && s.stroke==1
+    change_pen(mut s,.Classic)
+    assert !s.drawing
+    h.p[4]=pt(71.0,270.0)
+    camera_tick(mut s,h,160)
+    assert s.stroke==2
+    h.p[4]=h.p[5]
+    camera_tick(mut s,h,195)
+    assert !s.drawing
+}
+test "space can continue a visual match but releasing it always ends the stroke" {
+    let s=new_board()
+    s.active=true
+    change_pen(mut s,.Space)
+    let h=pointing_hand(pt(215.0,200.0),1.0)
+    h.p[4]=pt(150.0,308.0)
+    camera_tick(mut s,h,33)
+    assert !s.drawing
+    space_key(mut s,true,35)
+    camera_tick(mut s,h,66)
+    let patch=empty()
+    patch.tip_only=true
+    for i in 1..10u64 {
+        patch.p[8]=pt(215.0+i.to_f32()*9.0,200.0)
+        camera_tick(mut s,patch,66+i*33)
+    }
+    assert s.drawing && s.lines.len()==10
+    space_key(mut s,false,380)
+    assert !s.drawing && s.shape==.Straight && can_restore(s)
+    camera_tick(mut s,patch,396)
+    camera_tick(mut s,h,429)
+    assert !s.drawing && s.lines.len()==1
+    space_key(mut s,true,445)
+    camera_tick(mut s,h,462)
+    camera_tick(mut s,patch,1210)
+    assert !s.drawing && !s.seen
+}
+test "an index-only patch cannot start a stroke or continue after folding" {
+    let s=new_board()
+    s.active=true
+    change_pen(mut s,.Index)
+    let h=pointing_hand(pt(270.0,305.0),1.0)
+    let patch=empty()
+    patch.tip_only=true
+    patch.p[8]=pt(270.0,324.0)
+    camera_tick(mut s,patch,33)
+    assert s.lines.len()==0
+    camera_tick(mut s,h,66)
+    camera_tick(mut s,patch,99)
+    assert s.count==1 && s.lines.len()==1
+    h.p[8]=h.p[5]
+    camera_tick(mut s,h,132)
+    assert !s.drawing && s.lines.len()==1
+}
+test "a short wide manual area reaches the bottom and both sides" {
+    let r=natural()
+    calibrate(mut r)
+    for i in 0..6u64 {
+        measure(mut r,pt(77.0,44.0))
+        measure(mut r,pt(561.0,188.0))
+    }
+    calibrate(mut r)
+    assert mapped(r,pt(223.0,44.0)).x<0.01
+    let corner=mapped(r,pt(415.0,188.0))
+    assert corner.x==639.0 && corner.y==479.0
+}
+test "reject malformed saved areas and recompute gain from valid bounds" {
+    provide { Memory,std.Unsafe } {
+        let p=alloc(20)
+        defer { free(p) }
+        assert !read_area(p).auto && !read_area(p).enabled
+        put_d(p,2)
+        put_d(p+4,0x7fc00000)
+        assert read_area(p).auto && !read_area(p).enabled
+        put_f(p+4,120.0)
+        put_f(p+8,25.0)
+        put_f(p+12,480.0)
+        put_f(p+16,225.0)
+        let r=read_area(p)
+        assert r.enabled && !r.auto && !r.changed && r.gain==2.4
+        put_d(p,1)
+        assert read_area(p).auto && read_area(p).enabled
+    }
+}
