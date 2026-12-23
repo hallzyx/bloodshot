@@ -1,0 +1,76 @@
+name: Build assets for an existing draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Draft version, e.g. 0.1.0'
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency: draft-assets
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Find an empty draft targeting a commit on main
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
+            jq -se --arg tag "v$VERSION" 'add | map(select(.draft and .tag_name == $tag and (.assets | length == 0))) | select(length == 1) | .[0]' > "$RUNNER_TEMP/draft"
+          sha=$(jq -r .target_commitish "$RUNNER_TEMP/draft")
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" --jq .merge_base_commit.sha)" = "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.draft.outputs.sha }}
+          persist-credentials: false
+      - name: Build and test without repository credentials
+        run: |
+          docker run -i --rm -v "$PWD:/src" -w /src -e VERSION debian:13 bash -euo pipefail <<'BUILD'
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture i386
+          apt-get update -qq
+          apt-get install -yqq --no-install-recommends ca-certificates curl zip unzip clang-19 lld-19 gcc-mingw-w64-x86-64-posix wine wine64 wine32:i386 fonts-wine xvfb xauth
+          test "$(bash tools/version.sh)" = "$VERSION"
+          export BLOOD_ROOT=/opt/blood BLOOD_CC=/usr/bin/clang-19
+          mkdir -p "$BLOOD_ROOT"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz -o /tmp/blood.tgz
+          echo '1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  /tmp/blood.tgz' | sha256sum -c -
+          tar xzf /tmp/blood.tgz -C "$BLOOD_ROOT"
+          export BLOOD_STD_STORE="$BLOOD_ROOT/std-store" PATH="$BLOOD_ROOT:/usr/lib/llvm-19/bin:$PATH"
+          bash tools/build.sh
+          curl -fsSL --retry 3 https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -o /tmp/inno.exe
+          echo '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0  /tmp/inno.exe' | sha256sum -c -
+          export WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml='
+          xvfb-run -a bash -ec '
+            wineboot -u
+            wine /tmp/inno.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=C:\Inno"
+            bash tools/installer.sh
+            wine "build/Bloodshot-Setup-$VERSION-x64.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+            cd dist
+            wine Smoke.exe
+          '
+          BUILD
+      - name: Attach only to the same unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(jq -r .id "$RUNNER_TEMP/draft")
+          sha=$(jq -r .target_commitish "$RUNNER_TEMP/draft")
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" |
+            jq -e --arg tag "v$VERSION" --arg sha "$sha" '.draft and .tag_name == $tag and .target_commitish == $sha and (.assets | length == 0)'
+          cd build
+          exe="Bloodshot-Setup-$VERSION-x64.exe"
+          sha256sum "$exe" | cmp - "$exe.sha256"
+          gh release upload "v$VERSION" "$exe" "$exe.sha256" -R "$GITHUB_REPOSITORY"
