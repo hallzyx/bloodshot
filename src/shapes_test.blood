@@ -1,0 +1,149 @@
+namespace bloodshot
+
+// Feed imperfect camera-like input through smoothing and real pen-up.
+priv fn sketch(mut s:Board,path:Vec<Point>) {
+    tick(mut s,.Ink,path[0],s.last+33)
+    for i in 1..path.len() {
+        for j in 1..13u64 {
+            let q=step_along(path[i-1],offset(path[i],path[i-1]),j.to_f32()/12.0)
+            let jitter=2.0*(j.to_f32()*1.22).sin()
+            tick(mut s,.Ink,pt(q.x+jitter,q.y-jitter),s.last+33)
+        }
+    }
+    tick(mut s,.Hover,path[path.len()-1],s.last+33)
+}
+priv fn arc(mut s:Board,turn:f32) {
+    for j in 0..43u64 {
+        let a=0.7+turn*6.2831853*j.to_f32()/42.0
+        let r=87.0+5.0*(4.0*a).sin()
+        tick(mut s,.Ink,pt(275.0+r*a.cos(),202.0+r*a.sin()),s.last+33)
+    }
+    let end=s.cursor
+    tick(mut s,.Hover,end,s.last+33)
+}
+test "a rough arc closes in both directions without needing a full turn" {
+    for turn in [0.70f32,-0.72,0.84,1.0,-1.03] {
+        let s=new_board()
+        s.active=true
+        arc(mut s,turn)
+        assert can_restore(s) && s.shape==.Circle && s.lines.len()==96
+        assert dist(s.lines[0].a,s.lines[95].b)<0.01
+        for l in s.lines {
+            assert (length_of(l.a,pt(275.0,202.0))-87.0).abs()<5.0
+        }
+    }
+}
+test "a line can be restored and undo keeps the previous stroke" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(55.0,115.0),pt(240.0,120.0)])
+    assert s.shape==.Straight && s.lines.len()==1 && can_restore(s)
+    let original=s.original[5]
+    restore(mut s)
+    assert s.lines.len()==13 && !can_restore(s)
+    assert dist(original.b,s.lines[5].b)<0.001
+    sketch(mut s,[pt(300.0,40.0),pt(350.0,280.0)])
+    assert s.lines.len()==14 && can_restore(s)
+    undo(mut s)
+    assert s.lines.len()==13 && !can_restore(s)
+}
+test "a backward flick or both wings complete an arrow" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(55.0,155.0),pt(270.0,148.0),pt(224.0,118.0)])
+    assert s.shape==.Arrow && s.lines.len()==4
+    assert dist(s.lines[0].b,s.lines[3].a)<0.01
+    let t=new_board()
+    t.active=true
+    sketch(mut t,[pt(420.0,165.0),pt(180.0,185.0),pt(240.0,145.0),pt(180.0,185.0),pt(233.0,217.0)])
+    assert t.shape==.Arrow && t.lines.len()==4
+}
+test "a rough check keeps its two legs" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(120.0,220.0),pt(175.0,270.0),pt(268.0,128.0)])
+    assert s.shape==.Check && s.lines.len()==2
+}
+test "near-closed triangle and tilted rectangle snap to clean corners" {
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(281.0,81.0),pt(119.0,306.0),pt(414.0,298.0),pt(291.0,92.0)])
+    assert s.shape==.Triangle && s.lines.len()==3
+    let t=new_board()
+    t.active=true
+    sketch(mut t,[pt(136.0,95.0),pt(359.0,142.0),pt(335.0,282.0),pt(102.0,229.0),pt(132.0,102.0)])
+    assert t.shape==.Box && t.lines.len()==4
+    let a=t.lines[0]
+    let b=t.lines[1]
+    assert product(offset(a.a,a.b),offset(b.a,b.b)).abs()<0.05
+}
+test "inconclusive marks and partial turns stay freehand" {
+    for turn in [0.33f32,0.5,0.59,1.6] {
+        let s=new_board()
+        s.active=true
+        arc(mut s,turn)
+        assert !can_restore(s)
+    }
+    let s=new_board()
+    s.active=true
+    sketch(mut s,[pt(140.0,109.0),pt(150.0,102.0)])
+    assert !can_restore(s)
+    sketch(mut s,[pt(100.0,100.0),pt(135.0,203.0),pt(187.0,130.0),pt(249.0,190.0),pt(272.0,80.0)])
+    assert !can_restore(s)
+}
+test "recognition is optional, loss is not a release and laser never inks" {
+    assert hit(904,527,true)==83 && hit(850,331,false)==85
+    let s=new_board()
+    s.active=true
+    s.smart=false
+    arc(mut s,0.98)
+    assert s.lines.len()==43 && !can_restore(s)
+    reset_source(mut s)
+    assert !s.smart
+    s.active=true
+    s.smart=true
+    for i in 0..14u64 { tick(mut s,.Ink,pt(120.0+i.to_f32()*9.0,140.0),s.last+33) }
+    tick(mut s,.Lost,Point{},s.last+150)
+    tick(mut s,.Hover,pt(250.0,140.0),s.last+33)
+    assert s.lines.len()==14 && !can_restore(s)
+    s.laser=true
+    arc(mut s,0.91)
+    assert s.lines.len()==14 && !can_restore(s)
+}
+test "pitch renders the selected color and width then expires the entire fit" {
+    provide { Memory,std.Unsafe } {
+        let s=new_board()
+        s.active=true
+        s.ttl=3500
+        s.color=0xffbd42
+        s.radius=7
+        sketch(mut s,[pt(50.0,160.0),pt(270.0,160.0)])
+        assert s.shape==.Straight && s.lines[0].radius==7 && s.lines[0].color==s.color
+        let frame=alloc(BYTES)
+        defer { free(frame) }
+        let pixel=frame+4*(640*160+120)
+        paint(s,frame,s.last+3400)
+        assert read_d(pixel)==s.color
+        zero(frame,BYTES)
+        paint(s,frame,s.last+3501)
+        assert read_d(pixel)==0
+        tick(mut s,.Hover,pt(275.0,161.0),s.last+3501)
+        assert !can_restore(s)
+    }
+}
+test "a mixed-color line and a circle that would run off screen keep the original ink" {
+    let s=new_board()
+    s.active=true
+    for i in 0..14u64 {
+        if i==8 { s.color=0xff548c }
+        tick(mut s,.Ink,pt(120.0+i.to_f32()*9.0,140.0),s.last+33)
+    }
+    tick(mut s,.Hover,pt(250.0,140.0),s.last+33)
+    assert !can_restore(s) && s.lines.len()==14
+    for i in 0..41u64 {
+        let a=4.55*(i.to_f32()/40.0-0.5)
+        tick(mut s,.Ink,pt(60.0+84.0*a.cos(),234.0+84.0*a.sin()),s.last+33)
+    }
+    tick(mut s,.Hover,pt(12.0,297.0),s.last+33)
+    assert !can_restore(s)
+}

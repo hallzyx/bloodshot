@@ -37,12 +37,13 @@ priv fn pose(h:Hand,writing:bool) -> Pose {
 @derive(Copy)
 priv struct Line { a:Point,b:Point,stroke:u64,time:u64,color:u32,radius:i32 }
 priv struct Board {
+    smart:bool=true, shape:Shape, original:Vec<Line>,
     lines:Vec<Line>, active:bool=false, drawing:bool=false, seen:bool=false,
     cursor:Point, last:u64=0, since:u64=0, stroke:u64=0, held:bool=false,
     confirmed:u64=0, pending:[Point;20], count:u64=0,
     reach:Reach, prior:Pose, color:u32=0x43f6ce, radius:i32=3, ttl:u64=0, laser:bool=false
 }
-priv fn new_board() -> Board { Board{pending:[Point{};20],reach:natural(),lines:[], cursor:Point{},prior:.Free} }
+priv fn new_board() -> Board { Board{shape:.Raw,original:[],pending:[Point{};20],reach:natural(),lines:[], cursor:Point{},prior:.Free} }
 priv fn undo(mut s:Board) {
     if s.lines.len()==0 { return }
     let id=s.lines[s.lines.len()-1].stroke
@@ -115,6 +116,7 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
         s.drawing=false
         return
     }
+    if g==.Hover && !gap { finish_shape(mut s,now) }
     s.confirmed=now
     let old=s.cursor
     let delta=dist(old,pos)
@@ -130,6 +132,7 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
     let start=jump || !s.drawing
     s.drawing=true
     if start {
+        s.original.clear()
         s.stroke+=1
         segment(mut s,s.cursor,s.cursor,now)
         return
@@ -157,14 +160,17 @@ priv fn dot(p:u64,x:i32,y:i32,r:i32,c:u32) needs { std.Unsafe } {
     }
 }
 priv fn paint(s:Board,p:u64,now:u64) needs { std.Unsafe } {
+    // A short settling pulse confirms a fit without exposing studio UI.
+    let pulse=can_restore(s) && now-s.lines[s.lines.len()-1].time<150
     for l in s.lines {
         if s.ttl>0 && now-l.time>s.ttl { continue }
+        let radius=if pulse && l.stroke==s.stroke {l.radius+2-(now-l.time).to_i32()/75} else {l.radius}
         let dx=l.b.x-l.a.x
         let dy=l.b.y-l.a.y
         let n=std.num.max(dx.abs(),dy.abs()).to_u64()+1
         for i in 0..=n {
             let k=i.to_f32()/n.to_f32()
-            dot(p,(l.a.x+k*dx).to_i32(),(l.a.y+k*dy).to_i32(),l.radius,l.color)
+            dot(p,(l.a.x+k*dx).to_i32(),(l.a.y+k*dy).to_i32(),radius,l.color)
         }
     }
     if s.seen && s.active && !s.reach.sampling {
@@ -201,6 +207,7 @@ test "thumb release, loss and jumps split strokes, undo keeps prior strokes" {
 // Switching inputs clears camera content but preserves the chosen tool.
 priv fn reset_source(mut s:Board) {
     s.lines.clear()
+    s.original.clear()
     s.reach=natural()
     s.drawing=false
     s.seen=false

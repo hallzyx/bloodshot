@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/bench/src
 cp package.blood build/bench/
-cp src/{memory,ink,vision,reach,tip}.blood tools/probe.blood build/bench/src/
+cp src/{memory,ink,vision,reach,tip,shapes}.blood tools/probe.blood build/bench/src/
 cp dist/*.onnx build/bench/
 cd build/bench
 if [[ ! -e linux.tgz ]]; then

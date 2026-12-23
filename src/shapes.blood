@@ -1,0 +1,297 @@
+namespace bloodshot
+// All fits run once on pen-up in output pixels. Equal-distance samples
+// prevent pauses at a corner from dominating the fit.
+@derive(Copy, std.Eq)
+priv enum Shape { Raw, Straight, Circle, Box, Triangle, Arrow, Check }
+priv struct Fit { kind:Shape, path:Vec<Point> }
+priv fn raw_fit() -> Fit { Fit{kind:.Raw,path:[]} }
+priv fn offset(a:Point,b:Point) -> Point { pt(a.x-b.x,a.y-b.y) }
+priv fn step_along(a:Point,v:Point,t:f32) -> Point { pt(a.x+v.x*t,a.y+v.y*t) }
+priv fn product(a:Point,b:Point) -> f32 { a.x*b.x+a.y*b.y }
+priv fn cross(a:Point,b:Point) -> f32 { a.x*b.y-a.y*b.x }
+priv fn length_of(a:Point,b:Point) -> f32 { dist(a,b).sqrt() }
+priv fn deviation(p:Point,a:Point,b:Point) -> f32 {
+    let v=offset(b,a)
+    let t=product(offset(p,a),v)/std.num.max(0.001,product(v,v))
+    dist(p,step_along(a,v,std.num.max(0.0,std.num.min(1.0,t))))
+}
+priv fn spaced(lines:Vec<Line>,first:u64,total:f32) -> Vec<Point> {
+    let p:Vec<Point>=[]
+    let i=first
+    let passed:f32=0.0
+    for j in 0..49u64 {
+        let goal=total*j.to_f32()/48.0
+        while i+1<lines.len() {
+            let d=length_of(lines[i].a,lines[i].b)
+            if d>0.0 && passed+d>=goal { break }
+            passed+=d
+            i+=1
+        }
+        let l=lines[i]
+        let d=length_of(l.a,l.b)
+        let k=if d<0.001 {1.0} else {std.num.min(1.0,(goal-passed)/d)}
+        p.push(step_along(l.a,offset(l.b,l.a),k))
+    }
+    p
+}
+
+// Centered least squares fit of x²+y² = 2cx*x + 2cy*y + constant.
+// The signed sweep distinguishes a single arc from retracing or scribbling.
+priv fn round_fit(p:Vec<Point>,total:f32,budget:f32) -> Fit {
+    let mean=Point{}
+    for q in p { mean=step_along(mean,q,1.0/49.0) }
+    let xx:f32=0.0
+    let xy:f32=0.0
+    let yy:f32=0.0
+    let rhs=Point{}
+    for q in p {
+        let v=offset(q,mean)
+        xx+=v.x*v.x
+        xy+=v.x*v.y
+        yy+=v.y*v.y
+        rhs=step_along(rhs,v,0.5*product(v,v))
+    }
+    let det=xx*yy-xy*xy
+    if det<1.0 { return raw_fit() }
+    let c=pt(mean.x+(yy*rhs.x-xy*rhs.y)/det,mean.y+(xx*rhs.y-xy*rhs.x)/det)
+    let radius:f32=0.0
+    for q in p { radius+=length_of(q,c)/49.0 }
+    if radius<14.0 || total>7.65*radius || c.x<radius || c.y<radius ||
+        c.x+radius>=640.0 || c.y+radius>=480.0 { return raw_fit() }
+    let sweep:f32=0.0
+    let error:f32=0.0
+    let prev=offset(p[0],c)
+    for q in p {
+        let v=offset(q,c)
+        let e=length_of(q,c)/radius-1.0
+        if e.abs()>0.22 { return raw_fit() }
+        error+=e*e
+        sweep+=cross(prev,v)/(radius*radius)
+        prev=v
+    }
+    if error>budget || sweep.abs()<4.15 || sweep.abs()>7.25 ||
+        sweep.abs()*radius<0.83*total { return raw_fit() }
+    let points:Vec<Point>=[]
+    for i in 0..96u64 {
+        let angle=6.2831853*i.to_f32()/96.0
+        points.push(pt(c.x+radius*angle.cos(),c.y+radius*angle.sin()))
+    }
+    let start=points[0]
+    points.push(start)
+    Fit{kind:.Circle,path:points}
+}
+
+priv fn triangle_fit(p:Vec<Point>,total:f32) -> Fit {
+    // For a triangle the diameter is the longest side.
+    let a=p[0]
+    let b=p[0]
+    let longest:f32=0.0
+    for i in 0..49u64 {
+        for j in 0..i {
+            let d=dist(p[i],p[j])
+            if d>longest {
+                a=p[i]
+                b=p[j]
+                longest=d
+            }
+        }
+    }
+    let width=longest.sqrt()
+    let c=a
+    let height:f32=0.0
+    for q in p {
+        let h=cross(offset(b,a),offset(q,a)).abs()/std.num.max(1.0,width)
+        if h>height { c=q
+            height=h }
+    }
+    let perimeter=width+length_of(b,c)+length_of(a,c)
+    if width<32.0 || height<0.26*width || total<0.84*perimeter || total>1.15*perimeter { return raw_fit() }
+    let error:f32=0.0
+    for q in p {
+        let d=std.num.min(deviation(q,a,b),std.num.min(deviation(q,b,c),deviation(q,c,a)))
+        if d>0.01*longest { return raw_fit() }
+        error+=d
+    }
+    if error>0.083*longest { return raw_fit() }
+    Fit{kind:.Triangle,path:[a,b,c,a]}
+}
+
+priv fn box_fit(p:Vec<Point>,total:f32) -> Fit {
+    // Search a quarter turn for the minimum-area enclosing rectangle.
+    let best:f32=1000000.0
+    let axis=Point{}
+    let low=Point{}
+    let high=Point{}
+    for i in 0..90u64 {
+        let angle=i.to_f32()*0.017453293
+        let v=pt(angle.cos(),angle.sin())
+        let lo=pt(1000.0,1000.0)
+        let hi=pt(-1000.0,-1000.0)
+        for q in p {
+            let x=product(v,q)
+            let y=cross(v,q)
+            lo=pt(std.num.min(lo.x,x),std.num.min(lo.y,y))
+            hi=pt(std.num.max(hi.x,x),std.num.max(hi.y,y))
+        }
+        let area=(hi.x-lo.x)*(hi.y-lo.y)
+        if area<best {
+            best=area
+            axis=v
+            low=lo
+            high=hi
+        }
+    }
+    let w=high.x-low.x
+    let h=high.y-low.y
+    let narrow=std.num.min(w,h)
+    if narrow<19.0 || total<1.69*(w+h) || total>2.33*(w+h) { return raw_fit() }
+    let normal=pt(-axis.y,axis.x)
+    let a=step_along(step_along(Point{},axis,low.x),normal,low.y)
+    let b=step_along(a,axis,w)
+    let c=step_along(b,normal,h)
+    let d=step_along(a,normal,h)
+    for corner in [a,b,c,d] {
+        let nearest:f32=1000000.0
+        for q in p { nearest=std.num.min(nearest,dist(q,corner)) }
+        if !inside(corner) || nearest>0.026*narrow*narrow { return raw_fit() }
+    }
+    let error:f32=0.0
+    for q in p {
+        let x=product(axis,q)
+        let y=cross(axis,q)
+        let e=std.num.min(std.num.min(x-low.x,high.x-x),std.num.min(y-low.y,high.y-y))
+        if e>0.15*narrow { return raw_fit() }
+        error+=e*e
+    }
+    if error>0.24*narrow*narrow { return raw_fit() }
+    Fit{kind:.Box,path:[a,b,c,d,a]}
+}
+
+priv fn follows_edge(p:Vec<Point>,lo:u64,hi:u64,tolerance:f32) -> bool {
+    for i in lo..hi {
+        if deviation(p[i],p[lo],p[hi])>tolerance*tolerance { return false }
+    }
+    true
+}
+
+// A straight shaft followed by one diagonal backward flick is enough.
+// Accept a second wing too if the rest stays within the head.
+priv fn arrow_fit(p:Vec<Point>,total:f32) -> Fit {
+    let a=p[0]
+    let tip:u64=0
+    for i in 1..49u64 {
+        if dist(a,p[i])>dist(a,p[tip]) { tip=i }
+    }
+    // On a two-wing arrow the second visit to the tip may extend a
+    // few pixels farther than the first. Stop at the first local peak.
+    for i in 1..tip {
+        if dist(a,p[i])>0.90*dist(a,p[tip]) && dist(a,p[i+1])<dist(a,p[i]) {
+            tip=i
+            break
+        }
+    }
+    let b=p[tip]
+    let len=length_of(a,b)
+    if len<42.0 || tip<20 || tip>45 || total>2.3*len ||
+        !follows_edge(p,0,tip,0.07*len) { return raw_fit() }
+    let v=step_along(Point{},offset(b,a),1.0/len)
+    let back:f32=0.0
+    let wing:f32=0.0
+    for i in tip..49u64 {
+        let q=offset(p[i],b)
+        let x= -product(v,q)
+        let y=cross(v,q).abs()
+        if x< -0.06*len || x>0.48*len || y>0.35*len || y>1.6*std.num.max(0.0,x)+0.048*len { return raw_fit() }
+        back=std.num.max(back,x)
+        wing=std.num.max(wing,y)
+    }
+    if back<std.num.max(9.0,0.08*len) || wing<std.num.max(6.0,0.30*back) ||
+        wing>1.5*back || total>1.13*len+4.5*back { return raw_fit() }
+    let size=std.num.min(36.0,std.num.max(13.0,len*0.21))
+    let base=step_along(b,v,-size)
+    let n=pt(-v.y,v.x)
+    let left=step_along(base,n,0.62*size)
+    let right=step_along(base,n,-0.62*size)
+    if !inside(left) || !inside(right) { return raw_fit() }
+    Fit{kind:.Arrow,path:[a,b,left,b,right]}
+}
+priv fn open_fit(p:Vec<Point>,total:f32) -> Fit {
+    let a=p[0]
+    let b=p[48]
+    let len=length_of(a,b)
+    if len>=30.0 && total<=1.10*len && follows_edge(p,0,48,std.num.max(3.0,0.048*len)) {
+        return Fit{kind:.Straight,path:[a,b]}
+    }
+    let arrow=arrow_fit(p,total)
+    if arrow.kind==.Arrow { return arrow }
+    let turn:u64=0
+    for i in 1..49u64 {
+        if p[i].y>p[turn].y { turn=i }
+    }
+    let c=p[turn]
+    let short=length_of(a,c)
+    let long=length_of(c,b)
+    if short>=12.0 && long>=1.22*short && long<5.0*short &&
+        c.x-a.x>0.25*short && c.y-a.y>0.42*short &&
+        b.x-c.x>0.28*long && c.y-b.y>0.49*long && b.y<a.y &&
+        total<1.13*(short+long) && follows_edge(p,0,turn,0.14*short) &&
+        follows_edge(p,turn,48,0.09*long) {
+        return Fit{kind:.Check,path:[a,c,b]}
+    }
+    raw_fit()
+}
+priv fn recognize(lines:Vec<Line>,first:u64) -> Fit {
+    if first+4>lines.len() { return raw_fit() }
+    let total:f32=0.0
+    for i in first..lines.len() {
+        let l=lines[i]
+        if l.color!=lines[first].color || l.radius!=lines[first].radius { return raw_fit() }
+        total+=length_of(l.a,l.b)
+    }
+    if total<30.0 || total>2600.0 { return raw_fit() }
+    let p=spaced(lines,first,total)
+    if total>=85.0 && lines.len()-first>=8 {
+        if length_of(p[0],p[48])<0.15*total {
+            // A slightly lobed circle can also touch four corners. Prefer
+            // a good radial fit before considering straight-edged shapes.
+            let round=round_fit(p,total,0.19)
+            if round.kind==.Circle { return round }
+            let triangle=triangle_fit(p,total)
+            if triangle.kind==.Triangle { return triangle }
+            let box=box_fit(p,total)
+            if box.kind==.Box { return box }
+        }
+        let circle=round_fit(p,total,0.49)
+        if circle.kind==.Circle { return circle }
+    }
+    open_fit(p,total)
+}
+
+priv fn can_restore(s:Board) -> bool {
+    if s.original.len()==0 || s.lines.len()==0 { return false }
+    let last=s.lines[s.lines.len()-1]
+    s.original[0].stroke==last.stroke && (s.ttl==0 || s.last-last.time<=s.ttl)
+}
+priv fn restore(mut s:Board) {
+    if !can_restore(s) { return }
+    undo(mut s)
+    for l in s.original { s.lines.push(l) }
+    s.original.clear()
+}
+priv fn finish_shape(mut s:Board,now:u64) {
+    if !s.smart || !s.drawing || s.laser || s.reach.sampling || s.lines.len()==0 { return }
+    let first=s.lines.len()-1
+    while first>0 && s.lines[first-1].stroke==s.stroke { first-=1 }
+    let style=s.lines[first]
+    if style.stroke!=s.stroke || (s.ttl>0 && now-style.time>s.ttl) { return }
+    let fit=recognize(s.lines,first)
+    if fit.kind==.Raw { return }
+    s.original=s.lines.slice(first,s.lines.len())
+    s.shape=fit.kind
+    // Drop only the replaced tail and keep the same history bound as ink.
+    while s.lines.len()>first { let _=s.lines.pop() ?? break }
+    if first+fit.path.len()-1>12000 { s.lines=s.lines.slice(1000,first) }
+    for i in 1..fit.path.len() {
+        s.lines.push(Line{a:fit.path[i-1],b:fit.path[i],stroke:s.stroke,time:now,color:style.color,radius:style.radius})
+    }
+}

@@ -64,6 +64,8 @@ priv fn hit(x:u64,y:u64,idle:bool) -> u64 {
         let i=(y-180)/45
         if (y-180)%45<40 { return 49+i }
     }
+    if y>=316 && y<348 { return 85 }
+    if y>=502 && y<543 { return 83 }
     if y>=382 && y<424 {
         let i=(x-698)/59
         if i<4 && (x-698)%59<47 { return 301+i }
@@ -208,7 +210,17 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
         let _=Gdi.select(dc,small)
         label(dc,894,y+11,MUTED,match i {0=>c"1",1=>c"2",_=>c"3"})
     }
-    label(dc,699,320,MUTED,match mode {0=>c"Los trazos permanecen.",1=>c"La tinta dura 3,5 segundos.",_=>c"Señala sin dejar trazos."})
+    if can_restore(s) {
+        let name=match s.shape {
+            .Circle=>c"Círculo",.Triangle=>c"Triángulo",.Box=>c"Rectángulo",
+            .Arrow=>c"Flecha",.Straight=>c"Línea",_=>c"Check"
+        }
+        label(dc,699,324,GREEN,name)
+        rect(dc,789,317,133,29,10,BLOCK)
+        center(dc,789,317,133,28,LIGHT,c"Ver original   U")
+    } else {
+        label(dc,699,324,MUTED,match mode {0=>c"Los trazos permanecen.",1=>c"La tinta dura 3,5 segundos.",_=>c"Señala sin dejar trazos."})
+    }
     label(dc,699,359,MUTED,c"COLOR")
     for i in 0..4u64 {
         let x=698+i.to_i32()*59
@@ -226,7 +238,12 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     button(dc,880,455,42,BLOCK,LIGHT,c"+")
     let color=((s.color&255)<<16)+(s.color&0xff00)+(s.color>>16)
     rect(dc,758,475-s.radius,104,s.radius*2+1,26,color)
-    rect(dc,698,523,225,2,0,EDGE)
+    let auto=s.smart && !s.laser
+    let _=Gdi.select(dc,small)
+    label(dc,699,514,if s.laser {MUTED} else {LIGHT},c"Figuras automáticas")
+    label(dc,853,514,MUTED,c"S")
+    rect(dc,876,510,45,24,24,if auto {ACCENT} else {0x524d4d})
+    rect(dc,if auto {898} else {879},513,18,18,18,if s.laser {MUTED} else {LIGHT})
     let _=Gdi.select(dc,normal)
     button(dc,698,551,108,BLOCK,LIGHT,c"Deshacer")
     button(dc,814,551,108,BLOCK,LIGHT,c"Borrar")

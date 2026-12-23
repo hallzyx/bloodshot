@@ -97,7 +97,7 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                 let key=if event==513 {hit(x,y,!live && !demo)} else {read_q(msg+16)}
                 if event==513 && demo && x>=20 && x<660 && y>=72 && y<552 { stroke=true }
                 if key==72 {
-                    let _=alert(win,c"1. Mantén una V un segundo para activar o pausar el dibujo.\n\n2. Extiende el índice y el pulgar en L para trazar. Recoge el pulgar para moverte sin dibujar.\n\n3. Abre la palma durante 1,5 segundos para borrar.\n\nCon la cámara apagada puedes probar los controles con el ratón.",c"Guía de gestos",64)
+                    let _=alert(win,c"1. Mantén una V un segundo para activar o pausar el dibujo.\n\n2. Extiende el índice y el pulgar en L para trazar. Recoge el pulgar para moverte sin dibujar.\n\n3. Abre la palma durante 1,5 segundos para borrar.\n\nFiguras automáticas (S) corrige círculos, líneas, flechas, rectángulos, triángulos y checks de un solo trazo. Para una flecha, vuelve en diagonal desde la punta. Pulsa U para recuperar el original.\n\nTambién puedes probar con el ratón.",c"Guía de gestos",64)
                 }
                 if key==82 { installed=configure(win) }
                 if key>=301 && key<=304 {
@@ -153,6 +153,8 @@ priv fn studio() needs { Registry,Shell,Gdi,Camera,Win,Memory,Call,std.Unsafe } 
                     s.drawing=false
                     s.lines.clear()
                     s.seen=false }
+                if key==83 && !s.laser { s.smart= !s.smart }
+                if key==85 { restore(mut s) }
                 if key==90 { undo(mut s) }
                 if key==88 { s.lines.clear()
                     s.drawing=false }
