@@ -12,38 +12,12 @@ priv extern service Win {
     fn time() -> u64 = "GetTickCount64";
     fn dib(dc:u64,x:i32,y:i32,w:i32,h:i32,sx:i32,sy:i32,sw:i32,sh:i32,bits:u64,info:u64,usage:u32,op:u32) -> i32 = "StretchDIBits";
     fn alert(hw:u64,t:std.ffi.CStr,ttl:std.ffi.CStr,f:u32) -> i32 = "MessageBoxA";
-    fn bg(dc:u64,color:u32) -> u32 = "SetBkColor";
     fn fg(dc:u64,color:u32) -> u32 = "SetTextColor";
-    fn text(dc:u64,x:i32,y:i32,txt:std.ffi.CStr,n:i32) -> i32 = "TextOutA";
     fn create(file:u64,attr:u64,flags:u32,hi:u32,lo:u32,name:std.ffi.CStr) -> u64 = "CreateFileMappingA";
     fn view(h:u64,access:u32,hi:u32,lo:u32,n:u64) -> u64 = "MapViewOfFile";
     fn unmap(p:u64) -> i32 = "UnmapViewOfFile";
     fn close(h:u64) -> i32 = "CloseHandle";
     fn error() -> u32 = "GetLastError";
-}
-priv fn label(dc:u64,x:i32,y:i32,c:u32,t:std.ffi.CStr) needs { Win } {
-    let _=Win.fg(dc,c)
-    let _=Win.text(dc,x,y,t,t.len().to_i32())
-}
-priv fn ui(win:u64,buf:u64,info:u64,s:Board,live:bool,mirror:bool) needs { Win } {
-    let dc=Win.dc(win)
-    let _=Win.dib(dc,0,0,640,592,0,0,640,592,buf,info,0,0xcc0020)
-    let _=Win.bg(dc,0x211811)
-    let mint:u32=0xcef643
-    let light:u32=0xf8f4ef
-    let dim:u32=0xcabfb4
-    label(dc,18,14,mint,c"BLOODSHOT")
-    label(dc,124,14,light,if live {c"CAMARA ACTIVA"} else {c"CAMARA APAGADA"})
-    label(dc,332,14,mint,if !s.active {c"EN PAUSA"} else if s.laser {c"PUNTERO"} else if s.drawing {c"DIBUJANDO"} else {c"LISTO"})
-    label(dc,486,14,dim,if mirror {c"ESPEJO    640x480"} else {c"DIRECTO   640x480"})
-    if !live {
-        label(dc,197,239,mint,c"Pulsa C para abrir la camara")
-        label(dc,104,277,light,c"Manten una V un segundo para activar o pausar el dibujo.")
-        label(dc,87,306,dim,c"Forma una L para dibujar. Guarda el pulgar para dejar de trazar.")
-    }
-    label(dc,18,539,light,c"C  Camara      D  Dibujo      T  Color      +/-  Grosor      Z  Deshacer      X  Borrar")
-    label(dc,18,565,dim,c"1  Reuniones     2  Pitch     3  Puntero     M  Espejo     N  Otra camara     Esc  Salir")
-    let _=Win.done(win,dc)
 }
 priv fn publish(shared:u64,p:u64,now:u64) needs { Memory,std.Unsafe } {
     // The reader checks the generation before and after copying.
@@ -53,7 +27,7 @@ priv fn publish(shared:u64,p:u64,now:u64) needs { Memory,std.Unsafe } {
     put_q(shared+8,now)
     put_q(shared,gen+2)
 }
-priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
+priv fn studio() needs { Gdi,Camera,Win,Memory,Call,std.Unsafe } {
     let map=Win.create(std.u64.MAX,0,4,0,1228816,c"Local\\BloodshotFrame_v1")
     if map==0 || Win.error()==183 {
         let _=Win.alert(0,c"No se pudo abrir el canal. Cierra otras instancias de Bloodshot.",c"Bloodshot",48)
@@ -76,7 +50,7 @@ priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
         return
     }
     defer { close_vision(v) }
-    let style:u32=0x10ca0000
+    let style:u32=0x10ca0100
     zero(scratch,16)
     put_d(scratch+8,640)
     put_d(scratch+12,592)
@@ -95,8 +69,11 @@ priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
     for i in 0..378880u64 { put_d(buf+4*i,0x111821) }
     let frame=buf+640*44*4
     let s=new_board()
+    let _=Gdi.focus(win)
+    let demo=false
+    let stroke=false
     let live=false
-    let mirror=false
+    let mirror=true
     let index:u64=0
     let misses:u64=0
     defer { close_cam(cam) }
@@ -105,10 +82,22 @@ priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
         while Win.msg(msg,0,0,0,1)!=0 {
             let event=read_d(msg+8)
             if event==16 || event==18 { return }
-            if event==256 && (read_q(msg+24)&0x40000000)==0 {
-                let key=read_q(msg+16)
+            if event==513 || (event==256 && (read_q(msg+24)&0x40000000)==0) {
+                let x=read_q(msg+24)&65535
+                let y=(read_q(msg+24)>>16)&65535
+                let key=if event==513 {hit(x,y,!live && !demo)} else {read_q(msg+16)}
+                if event==513 && demo && y>=44 && y<524 { stroke=true }
+                if key==80 {
+                    demo= !demo
+                    live=false
+                    close_cam(cam)
+                    zero(shared,1228816)
+                    s=new_board()
+                    s.active=demo
+                }
                 if key==27 { return }
                 if key==67 || key==78 {
+                    demo=false
                     if key==78 { index+=1 }
                     let open= !live || key==78
                     close_cam(cam)
@@ -171,14 +160,26 @@ priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
                 }
             }
         }
-        ui(win,buf,info,s,live,mirror)
+        if demo {
+            let pos=scratch+472
+            let _=Gdi.cursor(pos)
+            let _=Gdi.client(win,pos)
+            if Gdi.key(1)>=0 { stroke=false }
+            let x=read_d(pos).to_f32()
+            let y=read_d(pos+4).to_f32()-44.0
+            tick(mut s,if stroke {Pose.Ink} else {Pose.Hover},pt(x,y),began)
+            for i in 0..307200u64 { put_d(frame+i*4,0x101722) }
+            paint(s,frame,began)
+            publish(shared,frame,began)
+        }
+        ui(win,buf,info,s,live,mirror,demo)
         let elapsed=Win.time()-began
-        let budget:u64=if live {33} else {60}
+        let budget:u64=if live || demo {33} else {60}
         if elapsed<budget { Win.sleep((budget-elapsed).to_u32()) }
     }
 }
 pub fn main() {
-    provide { std.Unsafe } { provide { Win,Camera,Memory,Call } {
+    provide { std.Unsafe } { provide { Gdi,Win,Camera,Memory,Call } {
         if Camera.init(0,0)<0 { return }
         defer { Camera.done() }
         if Camera.startup(0x20070,0)<0 { return }

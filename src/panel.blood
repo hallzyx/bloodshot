@@ -1,0 +1,140 @@
+namespace bloodshot
+// All UI operations use a separate GDI back buffer. Only the 640x480
+// video surface is copied to the DirectShow channel.
+priv extern service Gdi {
+    fn mem(dc:u64) -> u64 = "CreateCompatibleDC";
+    fn image(dc:u64,w:i32,h:i32) -> u64 = "CreateCompatibleBitmap";
+    fn blit(dc:u64,x:i32,y:i32,w:i32,h:i32,src:u64,sx:i32,sy:i32,op:u32) -> i32 = "BitBlt";
+    fn font(h:i32,w:i32,e:i32,o:i32,weight:i32,it:u32,u:u32,s:u32,cs:u32,p:u32,cp:u32,q:u32,f:u32,name:std.ffi.CStr) -> u64 = "CreateFontA";
+    fn select(dc:u64,obj:u64) -> u64 = "SelectObject";
+    fn delete(obj:u64) -> i32 = "DeleteObject";
+    fn done(dc:u64) -> i32 = "DeleteDC";
+    fn mode(dc:u64,m:i32) -> i32 = "SetBkMode";
+    fn brush(color:u32) -> u64 = "CreateSolidBrush";
+    fn stock(n:i32) -> u64 = "GetStockObject";
+    fn rect(dc:u64,x:i32,y:i32,r:i32,b:i32,rx:i32,ry:i32) -> i32 = "RoundRect";
+    fn cursor(p:u64) -> i32 = "GetCursorPos";
+    fn client(win:u64,p:u64) -> i32 = "ScreenToClient";
+    fn focus(win:u64) -> u64 = "SetFocus";
+    fn key(n:i32) -> i16 = "GetAsyncKeyState";
+    fn utf8(cp:u32,f:u32,s:std.ffi.CStr,n:i32,out:u64,len:i32) -> i32 = "MultiByteToWideChar";
+    fn text(dc:u64,x:i32,y:i32,s:u64,len:i32) -> i32 = "TextOutW";
+}
+priv const MINT:u32=0xcef643
+priv const LIGHT:u32=0xf8f4ef
+priv const MUTED:u32=0xc8b7a9
+priv const DARK:u32=0x20160e
+priv const PANEL:u32=0x382c22
+priv fn rect(dc:u64,x:i32,y:i32,w:i32,h:i32,r:i32,color:u32) needs { Gdi } {
+    let brush=Gdi.brush(color)
+    let old=Gdi.select(dc,brush)
+    let _=Gdi.rect(dc,x,y,x+w,y+h,r,r)
+    let _=Gdi.select(dc,old)
+    let _=Gdi.delete(brush)
+}
+priv fn label(dc:u64,x:i32,y:i32,c:u32,t:std.ffi.CStr) needs { Win,Gdi,Memory } {
+    let _=Win.fg(dc,c)
+    let buf=alloc(512)
+    let len=Gdi.utf8(65001,0,t,t.len().to_i32(),buf,256)
+    let _=Gdi.text(dc,x,y,buf,len)
+    free(buf)
+}
+priv fn font(size:i32,weight:i32) -> u64 needs { Gdi } {
+    Gdi.font(-size,0,0,0,weight,0,0,0,1,0,0,5,0,c"Segoe UI")
+}
+priv fn hit(x:u64,y:u64,idle:bool) -> u64 {
+    if y<44 {
+        if x>=513 { return 67 }
+        if x>=388 { return 68 }
+        if x>=272 { return 80 }
+    }
+    if idle && y>=342 && y<=386 {
+        if x>=146 && x<322 { return 67 }
+        if x>=328 && x<495 { return 80 }
+    }
+    if y>=524 && y<565 {
+        if x<115 {return 49}
+        if x<205 {return 50}
+        if x<309 {return 51}
+        if x<365 {return 84}
+        if x<401 {return 189}
+        if x<436 {return 187}
+        if x<544 {return 90}
+        return 88
+    }
+    if y>=565 && x>=513 { return 77 }
+    0
+}
+priv fn ui(win:u64,buf:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool) needs { Win,Gdi,Memory } {
+    let target=Win.dc(win)
+    let dc=Gdi.mem(target)
+    let bitmap=Gdi.image(target,640,592)
+    let old=Gdi.select(dc,bitmap)
+    let _=Win.dib(dc,0,0,640,592,0,0,640,592,buf,info,0,0xcc0020)
+    let normal=font(14,500)
+    let big=font(31,700)
+    let bold=font(18,700)
+    let original=Gdi.select(dc,bold)
+    let _=Gdi.select(dc,Gdi.stock(8))
+    let _=Gdi.mode(dc,1)
+    rect(dc,17,11,19,22,14,MINT)
+    rect(dc,22,16,9,12,8,DARK)
+    label(dc,45,10,LIGHT,c"Bloodshot")
+    let _=Gdi.select(dc,normal)
+    label(dc,163,13,MUTED,if demo {c"PRUEBA"} else if live {c"EN VIVO"} else {c"LOCAL"})
+    rect(dc,272,6,108,32,12,if demo {MINT} else {PANEL})
+    label(dc,288,13,if demo {DARK} else {LIGHT},if demo {c"Salir prueba"} else {c"Prueba  P"})
+    rect(dc,388,6,117,32,12,if s.active {MINT} else {PANEL})
+    label(dc,401,13,if s.active {DARK} else {LIGHT},if !s.active {c"Activar  D"} else if s.drawing {c"Dibujando"} else {c"Pausar  D"})
+    rect(dc,513,6,113,32,12,if live {0x493655} else {PANEL})
+    label(dc,525,13,LIGHT,if live {c"Apagar  C"} else {c"Cámara  C"})
+    if !live && !demo {
+        rect(dc,0,44,641,481,0,DARK)
+        for row in 0..20 { for col in 0..26 {
+            rect(dc,20+24*col.to_i32(),55+24*row.to_i32(),3,3,2,0x382d22)
+        } }
+        // A single pen path leading from the initial point to an arrow.
+        for i in 0..280 {
+            let a=i.to_f32()/279.0
+            let t=a*7.3
+            let x=200.0+a*258.0-41.0*t.sin()
+            let y=180.0-36.0*t.cos()-a*29.0
+            rect(dc,x.to_i32(),y.to_i32(),6,6,6,MINT)
+        }
+        for n in 0..23 {
+            let i=n.to_i32()
+            rect(dc,422-i,121+i/2,6,6,6,MINT)
+            rect(dc,422+i/2,121+i,6,6,6,MINT)
+        }
+        rect(dc,195,139,16,16,16,MINT)
+        let _=Gdi.select(dc,big)
+        label(dc,201,235,LIGHT,c"Dibuja en el aire")
+        let _=Gdi.select(dc,normal)
+        label(dc,147,286,MUTED,c"Haz una V durante un segundo para activar los gestos.")
+        label(dc,143,307,MUTED,c"Forma una L para dibujar y guarda el pulgar para parar.")
+        rect(dc,146,346,174,40,15,MINT)
+        rect(dc,328,346,166,40,15,PANEL)
+        label(dc,175,356,DARK,c"Encender cámara")
+        label(dc,346,356,LIGHT,c"Probar con el ratón")
+    }
+    let profile:i32=if s.laser {3} else if s.ttl>0 {2} else {1}
+    rect(dc,if profile==1 {12} else if profile==2 {115} else {205},531,if profile==1 {100} else {88},30,10,PANEL)
+    label(dc,23,537,if profile==1 {MINT} else {MUTED},c"1  Reunión")
+    label(dc,130,537,if profile==2 {MINT} else {MUTED},c"2  Pitch")
+    label(dc,215,537,if profile==3 {MINT} else {MUTED},c"3  Láser")
+    let rgb=s.color
+    let ink=((rgb&255)<<16)+(rgb&0xff00)+(rgb>>16)
+    rect(dc,322-s.radius,541-s.radius,10+s.radius*2,10+s.radius*2,36,ink)
+    label(dc,348,537,MUTED,c"T")
+    label(dc,377,537,LIGHT,c"−      +")
+    label(dc,450,537,LIGHT,c"Z  Deshacer")
+    label(dc,552,537,LIGHT,c"X  Borrar")
+    label(dc,20,567,MUTED,if demo {c"Arrastra para dibujar. La cámara virtual muestra la pizarra."} else {c"V  Activar o pausar     Palma  Borrar (1,5 s)     N  Otra cámara"})
+    label(dc,524,567,if mirror {MINT} else {MUTED},c"M  Espejo")
+    let _=Gdi.blit(target,0,0,640,592,dc,0,0,0xcc0020)
+    let _=Gdi.select(dc,original)
+    let _=Gdi.select(dc,old)
+    for handle in [bitmap,normal,big,bold] { let _=Gdi.delete(handle) }
+    let _=Gdi.done(dc)
+    let _=Win.done(win,target)
+}

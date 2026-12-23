@@ -10,7 +10,6 @@ priv fn dist(a:Point,b:Point) -> f32 {
     let y=a.y-b.y
     x*x+y*y
 }
-@derive(Copy)
 priv struct Hand { p:[Point;21], score:f32 }
 priv fn empty() -> Hand { Hand{p:[Point{};21],score:0.0} }
 priv fn straight(h:Hand,i:u64) -> bool {

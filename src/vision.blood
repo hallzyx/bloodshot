@@ -3,7 +3,6 @@ namespace bloodshot
 // reject models with a different shape before we read any coordinates.
 @derive(Copy)
 priv struct Net { api:u64, session:u64, args:u64, input:u64, values:u64, scores:u64 }
-@derive(Copy)
 priv struct Vision { env:u64, palm:Net, hand:Net }
 priv fn ok(api:u64,status:u64) -> bool needs { Call,std.Unsafe } {
     if status==0 { return true }

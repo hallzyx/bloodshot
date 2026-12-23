@@ -5,3 +5,58 @@ test "native memory round trip" { provide { Memory, std.Unsafe } {
     assert read_d(p)==301
     free(p)
 } }
+
+test "L writes, folding the thumb hovers and low confidence releases" {
+    let h=empty()
+    h.score=0.96
+    for i in 0..21 { h.p[i]=pt(100.0,220.0) }
+    h.p[0]=pt(100.0,280.0)
+    h.p[5]=pt(70.0,200.0)
+    h.p[6]=pt(70.0,160.0)
+    h.p[8]=pt(70.0,110.0)
+    h.p[17]=pt(130.0,218.0)
+    h.p[2]=pt(64.0,238.0)
+    h.p[4]=pt(12.0,225.0)
+    assert pose(h,false)==.Ink
+    h.p[4]=pt(89.0,211.0)
+    assert pose(h,true)==.Hover
+    h.p[12]=pt(118.0,115.0)
+    assert pose(h,false)==.Toggle
+    h.p[16]=pt(132.0,126.0)
+    h.p[20]=pt(153.0,142.0)
+    assert pose(h,false)==.Clear
+    h.score=0.2
+    assert pose(h,false)==.Free
+}
+test "laser leaves no ink and pitch lines expire" {
+    provide { Memory,std.Unsafe } {
+        let s=new_board()
+        s.active=true
+        s.laser=true
+        tick(mut s,.Ink,pt(180.0,100.0),100)
+        assert s.lines.len()==0
+        s.laser=false
+        s.ttl=3500
+        tick(mut s,.Ink,pt(180.0,100.0),200)
+        tick(mut s,.Free,Point{},230)
+        let p=alloc(BYTES)
+        defer { free(p) }
+        let pixel=p+4*(640*100+180)
+        paint(s,p,250)
+        assert read_d(pixel)==s.color
+        zero(p,BYTES)
+        paint(s,p,3701)
+        assert read_d(pixel)==0
+    }
+}
+test "an interrupted V does not arm, an accidental palm does not erase" {
+    let s=new_board()
+    tick(mut s,.Toggle,Point{},100)
+    tick(mut s,.Toggle,Point{},1100)
+    assert !s.active
+    s.active=true
+    tick(mut s,.Ink,pt(250.0,100.0),1200)
+    for i in 13..24 { tick(mut s,.Clear,Point{},i*100) }
+    tick(mut s,.Free,Point{},2500)
+    assert s.lines.len()==1
+}
