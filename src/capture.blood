@@ -1,0 +1,103 @@
+namespace bloodshot
+priv extern service Camera {
+    fn init(reserved:u64,mode:u32) -> i32 = "CoInitializeEx";
+    fn done() = "CoUninitialize";
+    fn startup(v:u32,flags:u32) -> i32 = "MFStartup";
+    fn shutdown() -> i32 = "MFShutdown";
+    fn attrs(out:u64,n:u32) -> i32 = "MFCreateAttributes";
+    fn devices(attr:u64,array:u64,count:u64) -> i32 = "MFEnumDeviceSources";
+    fn release(p:u64) = "CoTaskMemFree";
+    fn reader(src:u64,attr:u64,dst:u64) -> i32 = "MFCreateSourceReaderFromMediaSource";
+    fn media(dst:u64) -> i32 = "MFCreateMediaType";
+}
+priv fn failed(hr:u64) -> bool { (hr & 0x80000000)!=0 }
+priv fn release(p:u64) needs { std.Unsafe,Call } {
+    if p!=0 { let _=Call.n1(vt(p,2),p) }
+}
+priv fn guid(a:u64,x:u64,y:u64) -> u64 needs { std.Unsafe } {
+    put_q(a,x)
+    put_q(a+8,y)
+    a
+}
+priv fn close_cam(p:u64) needs { std.Unsafe,Call,Memory } {
+    release(read_q(p+8))
+    let source=read_q(p)
+    if source!=0 {
+        let _=Call.n1(vt(source,12),source)
+        release(source)
+    }
+    zero(p,128)
+}
+// a owns source, reader, width, height, row pitch and a bottom-up flag.
+priv fn start_cam(a:u64,index:u64) -> bool needs { Camera,std.Unsafe,Call,Memory } {
+    let tmp=alloc(144)
+    defer { free(tmp) }
+    let k=tmp+96
+    let v=k+16
+    if Camera.attrs(tmp,2)<0 { return false }
+    let attr=read_q(tmp)
+    defer { release(attr) }
+    let _=Call.n3(vt(attr,24),attr,guid(k,0x478f252ac60ac5fe,0xd3caf7a58fbcefa0),guid(v,0x42d84ae78ac3587a,0x0ff9ee13600ae099))
+    if Camera.devices(attr,tmp+8,tmp+16)<0 { return false }
+    let dev=read_q(tmp+8)
+    let count=read_d(tmp+16).to_u64()
+    defer {
+        for i in 0..count { release(word(dev,i)) }
+        Camera.release(dev)
+    }
+    if index>=count { return false }
+    let act=word(dev,index)
+    if failed(Call.n3(vt(act,33),act,guid(k,0x40c8aec7279a808d,0x668ac792b4a66b9c),a)) { return false }
+    let _=Call.n3(vt(attr,21),attr,guid(k,0x42eeccf1fb394f3d,0x1d68d545b8f9b3bb),1)
+    if Camera.reader(read_q(a),attr,a+8)<0 || Camera.media(tmp+24)<0 { return false }
+    let reader=read_q(a+8)
+    let mt=read_q(tmp+24)
+    defer { release(mt) }
+    let _=Call.n3(vt(mt,24),mt,guid(k,0x4687f8c948eba18e,0x8f6af9c9740a11bf),guid(v,0x0010000073646976,0x719b3800aa000080))
+    let _=Call.n3(vt(mt,24),mt,guid(k,0x471442e8f7e34c9a,0xe5352cd729cb4bb7),guid(v,0x0010000000000016,0x719b3800aa000080))
+    let stream:u64=0xfffffffc
+    if failed(Call.n4(vt(reader,7),reader,stream,0,mt)) || failed(Call.n3(vt(reader,6),reader,stream,tmp+32)) { return false }
+    let actual=read_q(tmp+32)
+    defer { release(actual) }
+    if failed(Call.n3(vt(actual,8),actual,guid(k,0x4012d6b21652c33d,0x7da34908037234b8),tmp+40)) { return false }
+    let w=read_d(tmp+44).to_u64()
+    let h=read_d(tmp+40).to_u64()
+    if w==0 || h==0 || w>16384 || h>16384 { return false }
+    put_q(a+16,w)
+    put_q(a+24,h)
+    let _=Call.n3(vt(actual,7),actual,guid(k,0x45161e02644b4e48,0xc69ad4a91cc0ebb0),tmp+48)
+    let pitch=read_d(tmp+48).to_u64()
+    let bottom=pitch>=2147483648
+    put_q(a+32,if pitch==0 { w*4 } else if bottom {4294967296-pitch} else {pitch})
+    put_q(a+40,if bottom {1} else {0})
+    true
+}
+priv fn next_frame(a:u64,pixels:u64,mirror:bool) -> bool needs { std.Unsafe,Call,Memory } {
+    let r=read_q(a+8)
+    zero(a+48,80)
+    if failed(Call.n7(vt(r,9),r,0xfffffffc,0,a+48,a+56,a+64,a+72)) { return false }
+    let sample_ptr=read_q(a+72)
+    if sample_ptr==0 { return false }
+    defer { release(sample_ptr) }
+    if failed(Call.n2(vt(sample_ptr,41),sample_ptr,a+80)) { return false }
+    let buf=read_q(a+80)
+    defer { release(buf) }
+    if failed(Call.n4(vt(buf,3),buf,a+88,a+96,a+104)) { return false }
+    defer { let _=Call.n1(vt(buf,4),buf) }
+    let width=read_q(a+16)
+    let height=read_q(a+24)
+    let stride=read_q(a+32)
+    let src=read_q(a+88)
+    if stride<width*4 || stride*height>read_d(a+104).to_u64() { return false }
+    let cw=std.num.min(width,height*4/3)
+    let ch=std.num.min(height,width*3/4)
+    for y in 0..HEIGHT {
+        let sy=(height-ch)/2+y*ch/HEIGHT
+        let row=src+(if read_q(a+40)==1 {height-1-sy} else {sy})*stride
+        for x in 0..WIDTH {
+            let sx=(width-cw)/2+(if mirror {WIDTH-1-x} else {x})*cw/WIDTH
+            put_d(pixels+4*(y*WIDTH+x),read_d(row+4*sx))
+        }
+    }
+    true
+}

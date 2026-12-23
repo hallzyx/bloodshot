@@ -1,0 +1,188 @@
+namespace bloodshot
+priv extern service Win {
+    fn ort() -> u64 = "OrtGetApiBase";
+    fn window(ex:u32,cls:std.ffi.CStr,title:std.ffi.CStr,style:u32,x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,module:u64,param:u64) -> u64 = "CreateWindowExA";
+    fn adjust(rect:u64,style:u32,menu:i32) -> i32 = "AdjustWindowRect";
+    fn visible(hw:u64) -> i32 = "IsWindow";
+    fn dc(hw:u64) -> u64 = "GetDC";
+    fn done(hw:u64,dc:u64) -> i32 = "ReleaseDC";
+    fn msg(p:u64,hw:u64,lo:u32,hi:u32,remove:u32) -> i32 = "PeekMessageA";
+    fn dispatch(p:u64) -> u64 = "DispatchMessageA";
+    fn sleep(ms:u32) = "Sleep";
+    fn time() -> u64 = "GetTickCount64";
+    fn dib(dc:u64,x:i32,y:i32,w:i32,h:i32,sx:i32,sy:i32,sw:i32,sh:i32,bits:u64,info:u64,usage:u32,op:u32) -> i32 = "StretchDIBits";
+    fn alert(hw:u64,t:std.ffi.CStr,ttl:std.ffi.CStr,f:u32) -> i32 = "MessageBoxA";
+    fn bg(dc:u64,color:u32) -> u32 = "SetBkColor";
+    fn fg(dc:u64,color:u32) -> u32 = "SetTextColor";
+    fn text(dc:u64,x:i32,y:i32,txt:std.ffi.CStr,n:i32) -> i32 = "TextOutA";
+    fn create(file:u64,attr:u64,flags:u32,hi:u32,lo:u32,name:std.ffi.CStr) -> u64 = "CreateFileMappingA";
+    fn view(h:u64,access:u32,hi:u32,lo:u32,n:u64) -> u64 = "MapViewOfFile";
+    fn unmap(p:u64) -> i32 = "UnmapViewOfFile";
+    fn close(h:u64) -> i32 = "CloseHandle";
+    fn error() -> u32 = "GetLastError";
+}
+priv fn label(dc:u64,x:i32,y:i32,c:u32,t:std.ffi.CStr) needs { Win } {
+    let _=Win.fg(dc,c)
+    let _=Win.text(dc,x,y,t,t.len().to_i32())
+}
+priv fn ui(win:u64,buf:u64,info:u64,s:Board,live:bool,mirror:bool) needs { Win } {
+    let dc=Win.dc(win)
+    let _=Win.dib(dc,0,0,640,592,0,0,640,592,buf,info,0,0xcc0020)
+    let _=Win.bg(dc,0x211811)
+    let mint:u32=0xcef643
+    let light:u32=0xf8f4ef
+    let dim:u32=0xcabfb4
+    label(dc,18,14,mint,c"BLOODSHOT")
+    label(dc,124,14,light,if live {c"CAMARA ACTIVA"} else {c"CAMARA APAGADA"})
+    label(dc,332,14,mint,if !s.active {c"EN PAUSA"} else if s.laser {c"PUNTERO"} else if s.drawing {c"DIBUJANDO"} else {c"LISTO"})
+    label(dc,486,14,dim,if mirror {c"ESPEJO    640x480"} else {c"DIRECTO   640x480"})
+    if !live {
+        label(dc,197,239,mint,c"Pulsa C para abrir la camara")
+        label(dc,104,277,light,c"Manten una V un segundo para activar o pausar el dibujo.")
+        label(dc,87,306,dim,c"Forma una L para dibujar. Guarda el pulgar para dejar de trazar.")
+    }
+    label(dc,18,539,light,c"C  Camara      D  Dibujo      T  Color      +/-  Grosor      Z  Deshacer      X  Borrar")
+    label(dc,18,565,dim,c"1  Reuniones     2  Pitch     3  Puntero     M  Espejo     N  Otra camara     Esc  Salir")
+    let _=Win.done(win,dc)
+}
+priv fn publish(shared:u64,p:u64,now:u64) needs { Memory,std.Unsafe } {
+    // The reader checks the generation before and after copying.
+    let gen=read_q(shared)
+    put_q(shared,gen+1)
+    copy(shared+16,p,BYTES)
+    put_q(shared+8,now)
+    put_q(shared,gen+2)
+}
+priv fn studio() needs { Camera,Win,Memory,Call,std.Unsafe } {
+    let map=Win.create(std.u64.MAX,0,4,0,1228816,c"Local\\BloodshotFrame_v1")
+    if map==0 || Win.error()==183 {
+        let _=Win.alert(0,c"No se pudo abrir el canal. Cierra otras instancias de Bloodshot.",c"Bloodshot",48)
+        return
+    }
+    defer { let _=Win.close(map) }
+    let shared=Win.view(map,2,0,0,1228816)
+    if shared==0 { return }
+    defer { zero(shared,1228816)
+        let _=Win.unmap(shared) }
+    let scratch=alloc(512)
+    defer { free(scratch) }
+    let info=scratch+192
+    let msg=scratch+256
+    let cam=scratch+320
+    wide(scratch,"palm_detection_mediapipe.onnx")
+    wide(scratch+96,"handpose_estimation_mediapipe.onnx")
+    let .Some(v)=vision(Win.ort(),scratch,scratch+96) else {
+        let _=Win.alert(0,c"No se pudieron abrir los modelos. Usa Iniciar.cmd desde la carpeta extraida.",c"Bloodshot",16)
+        return
+    }
+    defer { close_vision(v) }
+    let style:u32=0x10ca0000
+    zero(scratch,16)
+    put_d(scratch+8,640)
+    put_d(scratch+12,592)
+    let _=Win.adjust(scratch,style,0)
+    let ww=(read_d(scratch+8).to_i64()+4294967296-read_d(scratch).to_i64()).to_i32()
+    let wh=(read_d(scratch+12).to_i64()+4294967296-read_d(scratch+4).to_i64()).to_i32()
+    let win=Win.window(0,c"STATIC",c"Bloodshot  /  Estudio gestual",style,60,40,ww,wh,0,0,0,0)
+    if win==0 { return }
+    put_d(info,40)
+    put_d(info+4,640)
+    put_d(info+8,4294966704)
+    put_w(info+12,1)
+    put_w(info+14,32)
+    let buf=alloc(640*592*4)
+    defer { free(buf) }
+    for i in 0..378880u64 { put_d(buf+4*i,0x111821) }
+    let frame=buf+640*44*4
+    let s=new_board()
+    let live=false
+    let mirror=false
+    let index:u64=0
+    let misses:u64=0
+    defer { close_cam(cam) }
+    while Win.visible(win)!=0 {
+        let began=Win.time()
+        while Win.msg(msg,0,0,0,1)!=0 {
+            let event=read_d(msg+8)
+            if event==16 || event==18 { return }
+            if event==256 && (read_q(msg+24)&0x40000000)==0 {
+                let key=read_q(msg+16)
+                if key==27 { return }
+                if key==67 || key==78 {
+                    if key==78 { index+=1 }
+                    let open= !live || key==78
+                    close_cam(cam)
+                    live=false
+                    s=new_board()
+                    zero(shared,1228816)
+                    for i in 0..307200u64 { put_d(frame+i*4,0x111821) }
+                    if open {
+                        live=start_cam(cam,index)
+                        if !live && index!=0 {
+                            close_cam(cam)
+                            index=0
+                            live=start_cam(cam,index)
+                        }
+                        if !live {
+                            close_cam(cam)
+                            let _=Win.alert(win,c"No hay imagen. Revisa el permiso de camara y cierra otras aplicaciones que la usen.",c"Bloodshot",48)
+                        }
+                    }
+                }
+                if key==68 { s.active= !s.active
+                    s.drawing=false }
+                if key==77 { mirror= !mirror
+                    s.lines.clear()
+                    s.seen=false }
+                if key==90 { undo(mut s) }
+                if key==88 { s.lines.clear() }
+                if key==84 { s.color=match s.color {0x43f6ce=>0xffbd42,0xffbd42=>0xff548c,0xff548c=>0xffffff,_=>0x43f6ce} }
+                if key==187 || key==107 { s.radius=std.num.min(12,s.radius+1) }
+                if key==189 || key==109 { s.radius=std.num.max(1,s.radius-1) }
+                if key>=49 && key<=51 {
+                    s.lines.clear()
+                    s.laser=key==51
+                    s.ttl=if key==50 {3500} else {0}
+                    s.active=true
+                    s.drawing=false
+                }
+            }
+            let _=Win.dispatch(msg)
+        }
+        if live {
+            if next_frame(cam,frame,mirror) {
+                misses=0
+                let h=detect(v,frame)
+                let g=pose(h,s.drawing)
+                let now=Win.time()
+                tick(mut s,g,h.p[8],now)
+                paint(s,frame,now)
+                publish(shared,frame,now)
+            } else {
+                misses+=1
+                tick(mut s,.Free,Point{},Win.time())
+                if misses>15 {
+                    zero(shared,1228816)
+                    close_cam(cam)
+                    live=false
+                    misses=0
+                    zero(frame,BYTES)
+                    let _=Win.alert(win,c"Se perdio la imagen. Pulsa C para volver a conectar.",c"Bloodshot",48)
+                }
+            }
+        }
+        ui(win,buf,info,s,live,mirror)
+        let elapsed=Win.time()-began
+        let budget:u64=if live {33} else {60}
+        if elapsed<budget { Win.sleep((budget-elapsed).to_u32()) }
+    }
+}
+pub fn main() {
+    provide { std.Unsafe } { provide { Win,Camera,Memory,Call } {
+        if Camera.init(0,0)<0 { return }
+        defer { Camera.done() }
+        if Camera.startup(0x20070,0)<0 { return }
+        defer { let _=Camera.shutdown() }
+        studio()
+    } }
+}
