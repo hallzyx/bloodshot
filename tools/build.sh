@@ -19,10 +19,11 @@ build tools/smoke smoke bloodshot.main
 
 mkdir -p dist/docs
 cp docs/studio.png docs/code-signing.md dist/docs/
-cp README.md dist/
+cp README.md LICENSE dist/
 bloodroot=${BLOOD_ROOT:-$(dirname "$(command -v blood)")}
 cp "$bloodroot/LICENSE" dist/notices/BLOOD-LICENSE
 cp "$bloodroot"/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/notices/
 cp notices/* dist/notices/
-(cd dist && zip -q -FS -r ../build/Bloodshot-win64.zip Bloodshot.exe BloodshotCamera.dll README.md docs/studio.png docs/code-signing.md onnxruntime.dll palm_detection_mediapipe.onnx handpose_estimation_mediapipe.onnx notices)
+(cd dist && zip -q -FS -r ../build/Bloodshot-win64.zip Bloodshot.exe BloodshotCamera.dll README.md LICENSE docs/studio.png docs/code-signing.md onnxruntime.dll palm_detection_mediapipe.onnx handpose_estimation_mediapipe.onnx notices)
+unzip -p build/Bloodshot-win64.zip LICENSE | cmp - LICENSE
 sha256sum build/Bloodshot-win64.zip

@@ -102,6 +102,12 @@ La ventana permite elegir modo, color y grosor. El botón **Guía de gestos** es
 
 Los atajos funcionan con la ventana enfocada. Cambiar de fuente, perfil o espejo limpia los trazos. El modo espejo empieza activo. Las vistas previas de algunos clientes también se reflejan. Ajusta el modo con ayuda de quien recibe la imagen. El historial conserva hasta 12 000 segmentos.
 
+## Licencia
+
+ARROZ TEK desarrolla Bloodshot sin fines de lucro. El código y la documentación propios se distribuyen bajo la [licencia MIT](LICENSE). Se permite el uso comercial por terceros, así como modificar y redistribuir el software. Al copiarlo o distribuir una parte sustancial, conserva el aviso de copyright y la licencia.
+
+Los modelos, las bibliotecas y los demás componentes de terceros conservan sus propias licencias. Los paquetes de Windows incluyen los avisos correspondientes en la carpeta `notices`.
+
 ## Desarrollo
 
 La aplicación, la lógica de los gestos, el dibujo y el filtro COM están escritos en [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19). La inferencia usa la biblioteca nativa de [ONNX Runtime 1.22](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0) y los modelos [BlazePalm](https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe) y [HandPose](https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe) de OpenCV Zoo. La captura utiliza Media Foundation y la vista previa usa GDI. El registro de la cámara y la bandeja de Windows están escritos en Blood. El proceso de compilación usa Bash. Los avisos de terceros se incluyen en el instalador y en el ZIP.

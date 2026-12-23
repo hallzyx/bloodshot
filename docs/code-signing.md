@@ -4,6 +4,8 @@
 
 **Estado inicial de la v0.3.1**. La integración está preparada. No hay certificado de producción confirmado para Bloodshot. Las compilaciones locales y las versiones hasta la v0.3.0 carecen de firma. El SHA-256 permite comparar archivos y por sí solo no autentica al editor.
 
+Bloodshot se distribuye bajo la [licencia MIT](../LICENSE). Las licencias de los componentes de terceros se incluyen por separado en los paquetes de Windows.
+
 ## Responsabilidad y privacidad
 
 - [hallzyx](https://github.com/hallzyx) mantiene el código y revisa los cambios de colaboradores antes de incorporarlos. El responsable de aprobar las solicitudes de firma es el titular del repositorio.

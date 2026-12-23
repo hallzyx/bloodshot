@@ -59,6 +59,7 @@ Source: "..\dist\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\palm_detection_mediapipe.onnx"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\handpose_estimation_mediapipe.onnx"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\notices\*"; DestDir: "{app}\notices"; Flags: ignoreversion
+Source: "..\dist\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\docs\studio.png"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\dist\docs\code-signing.md"; DestDir: "{app}\docs"; Flags: ignoreversion
