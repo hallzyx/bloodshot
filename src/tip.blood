@@ -1,0 +1,79 @@
+namespace bloodshot
+
+// Keep a sparse 21x21 patch of the raw camera frame. Refresh only from
+// landmarks, never from a guess or from a frame containing our own ink.
+priv const TIP_MS:u64=600
+priv struct Tip {
+    samples:[i32;121], pos:Point, valid:bool=false, measured:u64=0
+}
+priv fn new_tip() -> Tip { Tip{samples:[0i32;121],pos:Point{}} }
+priv fn fits(x:i32,y:i32) -> bool {
+    x>=10 && y>=10 && x<630 && y<470
+}
+priv fn brightness(frame:u64,x:i32,y:i32) -> i32 needs { std.Unsafe } {
+    let p=frame+4*(y*640+x).to_u64()
+    (read_b(p).to_i32()+2*read_b(p+1).to_i32()+read_b(p+2).to_i32())/4
+}
+priv fn seed(mut t:Tip,frame:u64,p:Point,now:u64) needs { std.Unsafe } {
+    t.valid=false
+    if !inside(p) || !fits(p.x.to_i32(),p.y.to_i32()) { return }
+    let lo:i32=255
+    let hi:i32=0
+    for i in 0..121u64 {
+        let b=brightness(frame,p.x.to_i32()+2*(i%11).to_i32()-10,p.y.to_i32()+2*(i/11).to_i32()-10)
+        lo=std.num.min(lo,b)
+        hi=std.num.max(hi,b)
+        t.samples[i]=b
+    }
+    t.valid=hi-lo>=30
+    t.pos=p
+    t.measured=now
+}
+priv fn error_at(t:Tip,frame:u64,x:i32,y:i32,stop:i32) -> i32 needs { std.Unsafe } {
+    if !fits(x,y) { return 100000 }
+    let cost:i32=0
+    for i in 0..121u64 {
+        let b=brightness(frame,x+2*(i%11).to_i32()-10,y+2*(i/11).to_i32()-10)
+        cost+=(b-t.samples[i]).abs()
+        if cost>=stop { break }
+    }
+    cost
+}
+priv fn follow(mut t:Tip,frame:u64,now:u64) -> bool needs { std.Unsafe } {
+    if !t.valid || now-t.measured>TIP_MS { return false }
+    let x=t.pos.x.to_i32()
+    let y=t.pos.y.to_i32()
+    let bx=x
+    let by=y
+    let best:i32=100000
+    // Bounded coarse search, then refine at single-pixel resolution.
+    for i in 0..289u64 {
+        let a=x+3*(i%17).to_i32()-24
+        let b=y+3*(i/17).to_i32()-24
+        let score=error_at(t,frame,a,b,best)
+        if score<best { best=score
+            bx=a
+            by=b }
+    }
+    let cx=bx
+    let cy=by
+    for i in 0..25u64 {
+        let a=cx+(i%5).to_i32()-2
+        let b=cy+(i/5).to_i32()-2
+        let score=error_at(t,frame,a,b,best)
+        if score<best { best=score
+            bx=a
+            by=b }
+    }
+    // Reject background, repeated patterns and weak matches.
+    if best>121*16 { return false }
+    for i in 0..289u64 {
+        let a=x+3*(i%17).to_i32()-24
+        let b=y+3*(i/17).to_i32()-24
+        if (a-bx)*(a-bx)+(b-by)*(b-by)<64 { continue }
+        let limit=best+121*2
+        if error_at(t,frame,a,b,limit)<limit { return false }
+    }
+    t.pos=pt(bx.to_f32(),by.to_f32())
+    true
+}

@@ -10,15 +10,16 @@ priv fn dist(a:Point,b:Point) -> f32 {
     let y=a.y-b.y
     x*x+y*y
 }
-priv struct Hand { p:[Point;21], score:f32 }
+priv struct Hand { p:[Point;21], score:f32, side:f32=0.5, tip_only:bool=false }
 priv fn empty() -> Hand { Hand{p:[Point{};21],score:0.0} }
 priv fn straight(h:Hand,i:u64) -> bool {
     dist(h.p[i],h.p[0]) > 1.24*dist(h.p[i-2],h.p[0]) &&
     dist(h.p[i],h.p[i-3]) > 1.65*dist(h.p[i-2],h.p[i-3])
 }
 @derive(Copy, std.Eq)
-priv enum Pose { Lost, Free, Hover, Ink, Toggle, Clear }
+priv enum Pose { Lost, Trail, Free, Hover, Ink, Toggle, Clear }
 priv fn pose(h:Hand,writing:bool) -> Pose {
+    if h.tip_only { return .Trail }
     let span=dist(h.p[5],h.p[17])
     if !(h.score>=0.76 && span>=196.0) { return .Lost }
     if !straight(h,8) { return .Free }
@@ -38,9 +39,10 @@ priv struct Line { a:Point,b:Point,stroke:u64,time:u64,color:u32,radius:i32 }
 priv struct Board {
     lines:Vec<Line>, active:bool=false, drawing:bool=false, seen:bool=false,
     cursor:Point, last:u64=0, since:u64=0, stroke:u64=0, held:bool=false,
+    confirmed:u64=0, pending:[Point;20], count:u64=0,
     reach:Reach, prior:Pose, color:u32=0x43f6ce, radius:i32=3, ttl:u64=0, laser:bool=false
 }
-priv fn new_board() -> Board { Board{reach:natural(),lines:[], cursor:Point{},prior:.Free} }
+priv fn new_board() -> Board { Board{pending:[Point{};20],reach:natural(),lines:[], cursor:Point{},prior:.Free} }
 priv fn undo(mut s:Board) {
     if s.lines.len()==0 { return }
     let id=s.lines[s.lines.len()-1].stroke
@@ -49,27 +51,54 @@ priv fn undo(mut s:Board) {
     }
     s.drawing=false
 }
+priv fn waiting(s:Board) -> bool {
+    s.seen && (s.prior==.Lost || s.prior==.Trail || s.prior==.Toggle || s.prior==.Clear)
+}
+priv fn smooth(old:Point,pos:Point) -> Point {
+    // Continuous gain, from steady small movements to responsive sweeps.
+    let d=dist(old,pos)
+    let k=0.23+0.66*d/(d+48.0)
+    pt(old.x+k*(pos.x-old.x),old.y+k*(pos.y-old.y))
+}
+priv fn segment(mut s:Board,a:Point,b:Point,now:u64) {
+    if s.lines.len()>=12000 { s.lines=s.lines.slice(1000,s.lines.len()) }
+    s.lines.push(Line{a:a,b:b,stroke:s.stroke,time:now,color:s.color,radius:s.radius})
+}
 priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
-    // Lost samples cannot extend the deadline or contribute to a held gesture.
-    // Wait for a second measured point before joining a short interruption.
-    let age=now-s.last
-    if g==.Lost {
-        s.prior=.Lost
-        s.held=false
-        if !s.active || age>120 {
-            s.seen=false
-            s.drawing=false
-        }
-        return
-    }
-    let recovering=s.prior==.Lost
-    let gap=age>155 || (recovering && age>120)
+    let age=now-s.confirmed
+    let gap=now-s.last>155
+    let recovering=waiting(s)
+    let limit:u64=if s.prior==.Trail {TIP_MS} else if s.prior==.Lost {120} else {180}
     if g!=s.prior || gap {
         s.since=now
         s.held=false
         s.prior=g
     }
     s.last=now
+    if !s.drawing { s.count=0 }
+    if g==.Lost {
+        if !s.active || age>120 {
+            s.seen=false
+            s.drawing=false
+        }
+        return
+    }
+    if g==.Trail {
+        // Buffer the path, never commit guessed ink. Only another nearby
+        // L can validate it. Do not chain a stale pause into a new trail.
+        if !s.active || !s.seen || gap || age>TIP_MS || !inside(pos) || dist(s.cursor,pos)>4900.0 {
+            s.seen=false
+            s.drawing=false
+            return
+        }
+        s.cursor=smooth(s.cursor,pos)
+        if (recovering && age>limit) || s.count>=20 { s.drawing=false }
+        if s.drawing {
+            s.pending[s.count]=s.cursor
+            s.count+=1
+        }
+        return
+    }
     if !s.held && g==.Toggle && now-s.since>=900 {
         s.active=!s.active
         s.held=true
@@ -78,27 +107,41 @@ priv fn tick(mut s:Board,g:Pose,pos:Point,now:u64) {
         s.lines.clear()
         s.held=true
     }
+    // A transient palm or V pauses the pen. Count sustained commands
+    // from their first sample without extending the recovery deadline.
+    if s.active && s.drawing && (g==.Clear || g==.Toggle) && age<=180 && !gap { return }
     if !s.active || (g!=.Hover && g!=.Ink) || !inside(pos) {
         s.seen=false
         s.drawing=false
         return
     }
+    s.confirmed=now
     let old=s.cursor
     let delta=dist(old,pos)
-    let jump=gap || !s.seen || delta>10000.0 || (recovering && delta>4900.0)
-    let k:f32=if jump {1.0} else if delta<16.0 {0.26} else {0.72}
-    s.cursor=pt(old.x+k*(pos.x-old.x),old.y+k*(pos.y-old.y))
+    let jump=gap || !s.seen || delta>10000.0 || (recovering && (age>limit || delta>4900.0))
+    s.cursor=if jump {pos} else {smooth(old,pos)}
     s.seen=true
+    let buffered=s.count
+    s.count=0
     if g!=.Ink || s.laser {
         s.drawing=false
         return
     }
     let start=jump || !s.drawing
-    if start { s.stroke+=1 }
     s.drawing=true
-    if !start && dist(s.cursor,old)<0.08 { return }
-    if s.lines.len()>=12000 { s.lines=s.lines.slice(1000,s.lines.len()) }
-    s.lines.push(Line{a:if start {s.cursor} else {old}, b:s.cursor,stroke:s.stroke,time:now,color:s.color,radius:s.radius})
+    if start {
+        s.stroke+=1
+        segment(mut s,s.cursor,s.cursor,now)
+        return
+    }
+    if buffered>0 {
+        let prev=s.lines[s.lines.len()-1].b
+        for i in 0..buffered {
+            segment(mut s,prev,s.pending[i],now)
+            prev=s.pending[i]
+        }
+    }
+    if dist(s.cursor,old)>=0.08 { segment(mut s,old,s.cursor,now) }
 }
 priv fn dot(p:u64,x:i32,y:i32,r:i32,c:u32) needs { std.Unsafe } {
     let j=y-r
@@ -128,7 +171,7 @@ priv fn paint(s:Board,p:u64,now:u64) needs { std.Unsafe } {
         let x=s.cursor.x.to_i32()
         let y=s.cursor.y.to_i32()
         dot(p,x,y,if s.laser {9} else {5},s.color)
-        dot(p,x,y,3,if s.prior==.Lost {0x434343} else {0xffffff})
+        dot(p,x,y,3,if waiting(s) {0x434343} else {0xffffff})
     }
 }
 test "hands are free until armed and holding V toggles only once" {
@@ -164,6 +207,8 @@ priv fn reset_source(mut s:Board) {
     s.active=false
     s.held=false
     s.prior=.Free
+    s.confirmed=0
+    s.count=0
     s.last=0
     s.since=0
 }

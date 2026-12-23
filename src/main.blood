@@ -160,3 +160,113 @@ test "a missing frame interrupts the activation countdown" {
     tick(mut s,.Toggle,Point{},900)
     assert !s.active
 }
+
+test "three conflicting gesture samples at 25 fps pause without splitting a nearby L" {
+    for g in [Pose.Clear,Pose.Toggle] {
+        let s=new_board()
+        s.active=true
+        tick(mut s,.Ink,pt(140.0,290.0),5920)
+        for i in 1..4u64 {
+            tick(mut s,g,pt(410.0,200.0),5920+i*40)
+            assert waiting(s) && s.lines.len()==1
+        }
+        tick(mut s,.Ink,pt(99.0,305.0),6080)
+        assert s.stroke==1 && s.lines.len()==2 && !waiting(s)
+        assert s.lines[1].a.x==140.0
+        tick(mut s,g,Point{},6120)
+        tick(mut s,.Hover,pt(97.0,310.0),6160)
+        tick(mut s,.Ink,pt(95.0,312.0),6200)
+        assert s.stroke==2 && s.lines.len()==3
+    }
+}
+
+test "confirmed commands still clear and pause on schedule" {
+    let s=new_board()
+    s.active=true
+    tick(mut s,.Ink,pt(70.0,40.0),10)
+    for i in 1..16u64 { tick(mut s,.Clear,Point{},i*100) }
+    assert !s.drawing && !s.seen && s.lines.len()==1
+    tick(mut s,.Clear,Point{},1600)
+    assert s.lines.len()==0
+    tick(mut s,.Ink,pt(110.0,50.0),1630)
+    for i in 17..27u64 { tick(mut s,.Toggle,Point{},i*100) }
+    assert !s.active && !s.drawing && s.lines.len()==1
+}
+
+test "only a timely nearby L commits the buffered fingertip path" {
+    for g in [Pose.Ink,Pose.Hover,Pose.Free] {
+        let s=new_board()
+        s.active=true
+        tick(mut s,.Ink,pt(90.0,300.0),100)
+        for i in 1..10u64 {
+            tick(mut s,.Trail,pt(90.0+12.0*i.to_f32(),315.0),100+i*33)
+            assert waiting(s) && s.lines.len()==1
+        }
+        assert s.cursor.x>190.0
+        tick(mut s,g,pt(207.0,305.0),430)
+        if g==.Ink {
+            assert s.lines.len()==11 && s.stroke==1
+            assert s.lines[4].b.y>314.0
+            undo(mut s)
+            assert s.lines.len()==0
+        } else {
+            assert !s.drawing && s.lines.len()==1
+            tick(mut s,.Ink,pt(212.0,300.0),460)
+            assert s.lines.len()==2 && s.stroke==2
+        }
+    }
+}
+
+test "stale and distant recoveries cannot paint through a gap" {
+    for late in [false,true] {
+        let s=new_board()
+        s.active=true
+        tick(mut s,.Ink,pt(180.0,150.0),20)
+        for i in 1..7u64 { tick(mut s,.Trail,pt(182.0,160.0),20+i*90) }
+        tick(mut s,.Ink,if late {pt(180.0,165.0)} else {pt(300.0,165.0)},if late {630} else {590})
+        assert s.lines.len()==2 && s.stroke==2
+        assert s.lines[1].a.x==s.lines[1].b.x
+    }
+}
+
+test "a nearby opposite hand and a remote palm cannot steal a live lock" {
+    let t=new_tracker()
+    let h=empty()
+    h.score=0.93
+    h.side=0.95
+    h.p[0]=pt(170.0,310.0)
+    h.p[5]=pt(140.0,220.0)
+    h.p[9]=pt(170.0,220.0)
+    h.p[13]=pt(190.0,220.0)
+    h.p[17]=pt(210.0,220.0)
+    assert remember(mut t,h,100)
+    h.side=0.02
+    assert !remember(mut t,h,140)
+    h.side=0.93
+    for i in 0..21 { h.p[i].x+=290.0 }
+    assert !remember(mut t,h,180) && t.updated==100
+}
+
+test "a fingertip match requires detail, uniqueness and a recent landmark" {
+    provide { Memory,std.Unsafe } {
+        let p=alloc(BYTES)
+        defer { free(p) }
+        let t=new_tip()
+        seed(mut t,p,pt(150.0,401.0),100)
+        assert !t.valid
+        for x in [150u64,163u64,139u64] {
+            if x==163 { zero(p,BYTES) }
+            for j in 395..411u64 {
+                for i in 0..12u64 { put_d(p+4*(640*j+x+i-6),0xeaeaea) }
+            }
+            if x==150 { seed(mut t,p,pt(150.0,401.0),100) }
+            if x==163 {
+                assert follow(mut t,p,140) && (t.pos.x-163.0).abs()<=1.0
+                assert !follow(mut t,p,710)
+            }
+        }
+        assert !follow(mut t,p,180)
+        zero(p,BYTES)
+        assert !follow(mut t,p,210)
+    }
+}

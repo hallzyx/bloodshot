@@ -135,11 +135,11 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     label(dc,227,24,MUTED,if live {c"Cámara activa"} else if demo {c"Pizarra de prueba"} else {c"Cámara apagada"})
     if live {
         let r=s.reach
-        let status=if r.sampling {c"Calibrando"} else if s.prior==.Lost {
+        let status=if r.sampling {c"Calibrando"} else if waiting(s) || s.prior==.Lost || s.prior==.Trail {
             if s.seen {c"Recuperando índice"} else {c"Buscando mano"}
         } else if s.prior==.Free {c"Extiende el índice"} else if s.prior==.Toggle {c"V detectada"}
         else if s.prior==.Clear {c"Palma abierta"} else {c"Índice detectado"}
-        label(dc,365,24,if s.prior==.Lost {ROSE} else {GREEN},status)
+        label(dc,365,24,if waiting(s) || s.prior==.Lost || s.prior==.Trail {ROSE} else {GREEN},status)
         rect(dc,530,15,190,36,14,if r.sampling {ACCENT} else {BLOCK})
         center(dc,530,15,190,35,LIGHT,if r.sampling {
             if enough(r) {c"Usar área   K"} else {c"Cancelar   K"}
@@ -194,7 +194,7 @@ priv fn ui(win:u64,frame:u64,info:u64,s:Board,live:bool,mirror:bool,demo:bool,in
     rect(dc,876,98,45,24,24,if s.active {ACCENT} else {0x524d4d})
     rect(dc,if s.active {898} else {879},101,18,18,18,LIGHT)
     let _=Gdi.select(dc,small)
-    label(dc,770,102,if s.active {GREEN} else {MUTED},if s.reach.sampling {c"Calibrando"} else if s.prior==.Lost && s.seen {c"En espera"} else if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
+    label(dc,770,102,if s.active {GREEN} else {MUTED},if s.reach.sampling {c"Calibrando"} else if waiting(s) {c"En espera"} else if s.drawing {c"Trazando"} else if s.active {c"Activo"} else {c"En pausa"})
     label(dc,699,151,MUTED,c"MODO")
     let mode:u64=if s.laser {2} else if s.ttl>0 {1} else {0}
     for i in 0..3u64 {

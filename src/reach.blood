@@ -34,7 +34,7 @@ priv fn mapped(r:Reach,p:Point) -> Point {
 }
 
 priv fn camera_tick(mut s:Board,h:Hand,now:u64) {
-    let g=pose(h,s.drawing && now-s.last<=120)
+    let g=pose(h,s.drawing && now-s.confirmed<=180)
     let tip=h.p[8]
     if s.reach.sampling {
         tick(mut s,.Free,Point{},now)

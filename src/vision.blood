@@ -18,13 +18,15 @@ priv fn net(api:u64,env:u64,options:u64,mem:u64,path:u64,size:u64) -> Option<Net
     let count=if palm {2016*18} else {63}
     let scores=if palm {2016} else {1}
     let n=size*size*3
-    let input=alloc(4*(n+count+scores))
+    let input=alloc(4*(n+count+scores+1))
     let data=input+4*n
     let score=data+4*count
     put_q(a+8,c"input_1".as_ptr())
     put_q(a+24,c"Identity".as_ptr())
     put_q(a+32,c"Identity_1".as_ptr())
-    let dims=a+64
+    // The hand model also returns a probability for handedness.
+    if !palm { put_q(a+40,c"Identity_2".as_ptr()) }
+    let dims=a+80
     put_q(dims,1)
     put_q(dims+8,size)
     put_q(dims+16,size)
@@ -34,10 +36,11 @@ priv fn net(api:u64,env:u64,options:u64,mem:u64,path:u64,size:u64) -> Option<Net
     put_q(dims+8,if palm {2016} else {63})
     put_q(dims+16,18)
     let rank:u64=if palm {3} else {2}
-    if !tensor(api,mem,data,count,dims,rank,a+40) { return .None }
+    if !tensor(api,mem,data,count,dims,rank,a+48) { return .None }
     put_q(dims+8,if palm {2016} else {1})
     put_q(dims+16,1)
-    if !tensor(api,mem,score,scores,dims,rank,a+48) { return .None }
+    if !tensor(api,mem,score,scores,dims,rank,a+56) { return .None }
+    if !palm && !tensor(api,mem,score+4,1,dims,rank,a+64) { return .None }
     .Some(Net{api:api,session:read_q(a),args:a,input:input,values:data,scores:score})
 }
 priv fn vision(base:u64,palm_path:u64,hand_path:u64) -> Option<Vision> needs { Call,Memory,std.Unsafe } {
@@ -63,7 +66,9 @@ priv fn vision(base:u64,palm_path:u64,hand_path:u64) -> Option<Vision> needs { C
 }
 priv fn close_vision(v:Vision) needs { Call,Memory,std.Unsafe } {
     for m in [v.palm,v.hand] {
-        for i in [2u64,5u64,6u64] { let _=Call.n1(word(m.api,96),word(m.args,i)) }
+        for i in [2u64,6u64,7u64,8u64] {
+            if word(m.args,i)!=0 { let _=Call.n1(word(m.api,96),word(m.args,i)) }
+        }
         let _=Call.n1(word(m.api,95),m.session)
         free(m.input)
         free(m.args)
@@ -72,7 +77,7 @@ priv fn close_vision(v:Vision) needs { Call,Memory,std.Unsafe } {
 }
 priv fn run_net(m:Net) -> bool needs { Call,std.Unsafe } {
     let a=m.args
-    ok(m.api,Call.n8(word(m.api,9),m.session,0,a+8,a+16,1,a+24,2,a+40))
+    ok(m.api,Call.n8(word(m.api,9),m.session,0,a+8,a+16,1,a+24,if read_q(a+40)==0 {2} else {3},a+48))
 }
 @derive(Copy)
 priv struct Crop { center:Point, scale:f32, cos:f32, sin:f32 }
@@ -133,6 +138,7 @@ priv fn landmarks(m:Net,frame:u64,crop:Crop) -> Hand needs { Call,std.Unsafe } {
     if !run_net(m) { return empty() }
     let h=empty()
     h.score=read_f(m.scores)
+    h.side=read_f(m.scores+4)
     for i in 0..21u64 {
         let p=m.values+12*i
         h.p[i]=project(crop,read_f(p)-112.0,read_f(p+4)-112.0)
@@ -142,12 +148,11 @@ priv fn landmarks(m:Net,frame:u64,crop:Crop) -> Hand needs { Call,std.Unsafe } {
 
 // On a lock, run only the landmark model. Estimate the next square from
 // wrist and knuckles so folding the thumb does not shrink the search area.
-@derive(Copy)
 priv struct Tracker {
-    crop:Crop, locked:bool=false, updated:u64=0
+    crop:Crop, locked:bool=false, updated:u64=0, side:f32=0.5, tip:Tip
 }
 priv fn new_tracker() -> Tracker {
-    Tracker{crop:Crop{center:Point{},scale:1.0,cos:1.0,sin:0.0}}
+    Tracker{tip:new_tip(),crop:Crop{center:Point{},scale:1.0,cos:1.0,sin:0.0}}
 }
 priv fn remember(mut t:Tracker,h:Hand,now:u64) -> bool {
     let wrist=h.p[0]
@@ -158,18 +163,41 @@ priv fn remember(mut t:Tracker,h:Hand,now:u64) -> bool {
     let side=std.num.max(length*3.45,width*3.55)
     if !(h.score>=0.76 && length>=12.0 && width>=14.0 && side<960.0 &&
         axis.x>=0.0 && axis.x<640.0 && axis.y>=0.0 && axis.y<480.0) { return false }
+    if t.locked {
+        // Gate both local and full-frame candidates. The strongest palm
+        // can be the other hand, even if it enters the current crop.
+        let radius=std.num.max(65.0,t.crop.scale*92.0)
+        if dist(axis,t.crop.center)>radius*radius || (t.side-h.side).abs()>0.65 { return false }
+    }
+    if !t.locked || h.side<0.2 || h.side>0.8 { t.side=h.side }
     t.crop=Crop{center:axis,scale:side/224.0,cos:(wrist.y-axis.y)/length,sin:(axis.x-wrist.x)/length}
     t.updated=now
     t.locked=true
     true
 }
+priv fn tracked_hand(mut t:Tracker,frame:u64,h:Hand,now:u64) -> Hand needs { std.Unsafe } {
+    let g=pose(h,false)
+    if g==.Ink || g==.Hover { seed(mut t.tip,frame,h.p[8],now) }
+    else { t.tip.valid=false }
+    h
+}
 priv fn track(mut t:Tracker,v:Vision,frame:u64,now:u64) -> Hand needs { Call,std.Unsafe } {
-    if t.locked && now-t.updated<=180 {
+    if t.locked && now-t.updated>TIP_MS { t=new_tracker() }
+    if t.locked {
         let local=landmarks(v.hand,frame,t.crop)
-        if remember(mut t,local,now) { return local }
-    } else { t.locked=false }
-    // Reacquire across the entire frame immediately, including on fast motion.
+        if remember(mut t,local,now) { return tracked_hand(mut t,frame,local,now) }
+    }
     let global_hand=detect(v,frame)
-    let _=remember(mut t,global_hand,now)
-    global_hand
+    if remember(mut t,global_hand,now) { return tracked_hand(mut t,frame,global_hand,now) }
+    let result=empty()
+    let old=t.tip.pos
+    if follow(mut t.tip,frame,now) {
+        // Keep the search window moving with the measured tip, even when
+        // the knuckles leave the frame. A patch cannot validate the thumb.
+        t.crop.center.x+=t.tip.pos.x-old.x
+        t.crop.center.y+=t.tip.pos.y-old.y
+        result.tip_only=true
+        result.p[8]=t.tip.pos
+    }
+    result
 }

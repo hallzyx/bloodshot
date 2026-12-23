@@ -63,6 +63,12 @@ priv fn motion(v:Vision,frame:u64,radius:f32) needs { Probe,Call,Memory,std.Unsa
     let baseline:u64=0
     let tracked:u64=0
     let lower:u64=0
+    let fallback:u64=0
+    let visible:u64=0
+    let simulated=new_board()
+    simulated.active=true
+    let board=new_board()
+    board.active=true
     let original:u64=0
     let failures:u64=0
     for i in 0..96u64 {
@@ -85,13 +91,20 @@ priv fn motion(v:Vision,frame:u64,radius:f32) needs { Probe,Call,Memory,std.Unsa
             tracked+=1
             if y>=231 { lower+=1 }
         }
-        if pose(h,false)==.Ink { failures+=1 }
+        camera_tick(mut board,h,i*33)
+        if board.seen && dist(board.cursor,tip)<400.0 { visible+=1 }
+        // Exercise path reconstruction separately. Only the pen state is
+        // synthetic here: coordinates come from the actual tracker.
+        tick(mut simulated,if h.tip_only {Pose.Trail} else if h.score>=0.76 && straight(h,8) {Pose.Ink} else {Pose.Lost},h.p[8],i*33)
+        if h.tip_only && board.seen && dist(h.p[8],tip)<400.0 { fallback+=1 }
+        if pose(h,false)==.Ink || board.lines.len()>0 { failures+=1 }
     }
     provide { std.mem.Arena } {
-        let line="Radius ${radius}, 96 frames | palm only ${baseline} (lower ${original}) | tracked ${tracked} (lower ${lower}) | false starts ${failures}"
+        let line="Radius ${radius}, 96 frames | palm only ${baseline} (lower ${original}) | tracked ${tracked} (lower ${lower}) | patch ${fallback} | total ${tracked+fallback} | visible ${visible} | simulated strokes ${simulated.stroke} | false starts ${failures}"
         let _=Probe.log(std.ffi.CStr.from_str(line) ?? c"invalid output")
     }
     zero(frame,BYTES)
     assert track(mut t,v,frame,96*33).score<0.76
+    assert visible>=94 && simulated.stroke==1
     assert tracked>=baseline && lower>=original && failures==0
 }
